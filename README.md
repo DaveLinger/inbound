@@ -122,7 +122,7 @@ The web app is the interim client until the native Mac and iPhone apps (Phase 4)
 | | |
 | --- | --- |
 | 🎨 **Color says carrier** | UPS brown, FedEx purple, USPS blue; everything **outgoing is green** and right-aligned, like a sent message |
-| 📈 **Rows fill as packages travel** | Elapsed time from the first scan to the ETA. In transit tops out at 85%, out for delivery is 90%, and a late package never passes that: only delivered is 100%. No ETA, no fill |
+| 📈 **Rows fill as packages travel** | Elapsed time from the first scan to the ETA (no scans yet: the shipping email, or for a hand-added package an assumed 5-day trip). In transit tops out at 85%, out for delivery is 90%, and a late package never passes that: only delivered is 100%. No ETA, no fill |
 | 🗓️ **Human dates** | "Arriving Monday · 11:20 AM – 3:20 PM", "checked 24 min ago" (exact time on hover), events grouped by day with only the newest at full strength |
 | ✅ **Mark delivered archives** | Hand-marked packages go straight to the Archive; carrier-delivered ones follow after three days |
 | ✏️ **Edit in place** | Name, direction, category, store or recipient, ETA, carrier and tracking number; Esc cancels, Delete asks twice |
