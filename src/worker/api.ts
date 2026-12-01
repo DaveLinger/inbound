@@ -13,8 +13,7 @@ import {
   updateShipment,
   type EditableField,
 } from "./db.ts";
-import { parseEmail } from "../ingest/parse.ts";
-import { ingestEmail, parseRawEmail } from "./email.ts";
+import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
@@ -121,6 +120,6 @@ app.post("/api/ingest", async (c) => {
   if (!raw.trim()) return c.json({ error: "send the raw email as the request body" }, 400);
   const email = await parseRawEmail(raw, "replay@local", c.env.INGEST_ADDRESS ?? "replay@local");
   const dryRun = c.req.query("dry_run") === "1";
-  if (dryRun) return c.json(parseEmail(email));
+  if (dryRun) return c.json(await analyzeEmail(c.env, email));
   return c.json(await ingestEmail(c.env, email, { skipSenderCheck: true }));
 });

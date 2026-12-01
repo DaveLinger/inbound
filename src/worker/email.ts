@@ -46,6 +46,27 @@ export async function parseRawEmail(raw: ArrayBuffer | ReadableStream | string, 
   };
 }
 
+/** Rules, then Claude when it can help. Saves nothing; the dry-run endpoint uses it directly. */
+export async function analyzeEmail(env: Env, email: InboundEmail): Promise<ParseResult> {
+  let result = parseEmail(email, { ownerName: env.OWNER_NAME });
+  if (result.kind === "gmail_verification") return result;
+
+  // Claude refines everything except clearly unrelated mail with no tracking numbers.
+  const worthAsking = !result.final && (result.kind !== "unrelated" || /ship|track|deliver|order/i.test(email.subject));
+  if (env.ANTHROPIC_API_KEY && worthAsking) {
+    try {
+      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+      const ai = await extractWithClaude(client, email, result, env.OWNER_NAME);
+      if (ai) result = mergeExtraction(email, result, ai);
+    } catch (err) {
+      // Rule-based result still stands; note the failure for debugging.
+      console.error("Claude extraction failed", err);
+      result = { ...result, parser: `${result.parser}+claude_failed` };
+    }
+  }
+  return result;
+}
+
 export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSenderCheck?: boolean } = {}): Promise<IngestOutcome> {
   const emailId = crypto.randomUUID();
   const log = (outcome: IngestOutcome["outcome"], result?: ParseResult, extra?: Record<string, unknown>) =>
@@ -65,27 +86,12 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     return { outcome: "rejected", emailId, shipmentIds: [], reason: "untrusted sender" };
   }
 
-  let result = parseEmail(email, { ownerName: env.OWNER_NAME });
-
+  const result = await analyzeEmail(env, email);
   if (result.kind === "gmail_verification") {
     // Surfaced in the web UI's email log; Dave clicks the link or enters the code.
     console.log("Gmail forwarding verification", result.verification);
     await log("verification", result);
     return { outcome: "verification", emailId, result, shipmentIds: [] };
-  }
-
-  // Claude refines everything except clearly unrelated mail with no tracking numbers.
-  const worthAsking = !result.final && (result.kind !== "unrelated" || /ship|track|deliver|order/i.test(email.subject));
-  if (env.ANTHROPIC_API_KEY && worthAsking) {
-    try {
-      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-      const ai = await extractWithClaude(client, email, result, env.OWNER_NAME);
-      if (ai) result = mergeExtraction(email, result, ai);
-    } catch (err) {
-      // Rule-based result still stands; note the failure for debugging.
-      console.error("Claude extraction failed", err);
-      result = { ...result, parser: `${result.parser}+claude_failed` };
-    }
   }
 
   if (result.kind === "unrelated" || result.shipments.length === 0) {
