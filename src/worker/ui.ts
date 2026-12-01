@@ -8,13 +8,15 @@ export const PAGE = /* html */ `<!doctype html>
 <style>
 :root {
   --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e4e1db;
-  --in: #b26a00; --in-bg: #fff4e0; --out: #5b3fc4; --out-bg: #efeafe;
+  --ups: #7a4a1e; --ups-bg: #f5ece2; --fedex: #4d148c; --fedex-bg: #efe7fa;
+  --usps: #1f4f9c; --usps-bg: #e6eefb; --out: #2f7d4f; --out-bg: #e5f4ea; --other: #4a4842; --other-bg: #efede8;
   --ok: #2f7d4f; --warn: #b3261e; --accent: #1d1c1a;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #141312; --panel: #1e1d1b; --ink: #f1efea; --muted: #a29e96; --line: #2f2d2a;
-    --in: #f0b45a; --in-bg: #3a2a12; --out: #b9a6ff; --out-bg: #2a2342;
+    --ups: #d9a877; --ups-bg: #33251a; --fedex: #b99cf0; --fedex-bg: #2a1f40;
+    --usps: #8fb4f2; --usps-bg: #18243a; --out: #7fd3a0; --out-bg: #16301f; --other: #c9c5bd; --other-bg: #262422;
     --ok: #6fcf97; --warn: #ff8a80; --accent: #f1efea;
   }
 }
@@ -28,7 +30,11 @@ header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: -0.01em; }
 button.primary { border: 0; border-radius: 8px; padding: 7px 12px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
 main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-height: calc(100vh - 60px); }
 #list { border-right: 1px solid var(--line); }
-.row { display: grid; grid-template-columns: 56px 1fr; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; background: var(--in-bg); color: var(--in); }
+.row { display: grid; grid-template-columns: 56px 1fr; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; background: var(--other-bg); color: var(--other); }
+/* Incoming rows take their carrier's color; everything outgoing is green regardless of carrier. */
+.row.c-ups { background: var(--ups-bg); color: var(--ups); }
+.row.c-fedex { background: var(--fedex-bg); color: var(--fedex); }
+.row.c-usps { background: var(--usps-bg); color: var(--usps); }
 .row.outbound { background: var(--out-bg); color: var(--out); }
 .row.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row.delivered { opacity: 0.6; }
@@ -66,7 +72,7 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
   <div class="seg" id="dir">
     <button data-v="all" class="on">All</button><button data-v="inbound">In</button><button data-v="outbound">Out</button>
   </div>
-  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="emails">Emails</button></div>
+  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="archive">Archive</button><button data-v="emails">Emails</button></div>
   <button class="primary" id="addBtn">+ Add</button>
 </header>
 <main>
@@ -104,20 +110,20 @@ function statusLine(s) {
 }
 
 async function load() {
-  shipments = await api("/api/shipments");
+  shipments = await api("/api/shipments" + (view === "archive" ? "?archived=1" : ""));
   renderList();
   if (selected) showDetail(selected);
 }
 
 function renderList() {
   const rows = shipments.filter((s) => dir === "all" || s.direction === dir);
-  if (!rows.length) { $("#list").innerHTML = '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
+  if (!rows.length) { $("#list").innerHTML = view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
   $("#list").innerHTML = rows.map((s) => {
     const d = daysUntil(s.eta_date);
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d <= 0 ? "<b>" + (d === 0 ? "0" : "!") + "</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
-    return '<div class="row ' + esc(s.direction) + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '">' +
+    return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '">' +
       '<div class="days">' + badge + '</div><div>' +
-      '<div class="t">' + esc(s.title) + (s.direction === "outbound" ? '<span class="tag">' + esc(s.category || "outgoing") + "</span>" : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
+      '<div class="t">' + esc(s.title) + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
       '<div class="s">' + esc(s.last_location || s.status_text || "No additional information") + "</div>" +
       "</div></div>";
@@ -173,12 +179,23 @@ function showAdd() {
     '<input name="title" placeholder="Name (e.g. Drill bits)">' +
     '<select name="direction"><option value="inbound">Coming to me</option><option value="outbound">Sent by me</option></select>' +
     '<select name="category"><option value="">Category (optional)</option><option>return</option><option>sale</option><option>gift</option><option>warranty</option><option>personal</option><option>other</option></select>' +
-    '<button class="primary">Add</button><p class="err" id="addErr"></p></form>';
+    '<button class="primary">Add</button><p class="err" id="addErr"></p></form>' +
+    '<h2>Import from Deliveries</h2><p class="muted">Choose a .deliveries export. Archived packages are stored as history and only looked up when you open one; re-importing the same file skips packages already here.</p>' +
+    '<input type="file" id="importFile" accept=".deliveries,application/json"><p id="importMsg"></p>';
   $("#addForm").onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target)); if (!body.category) delete body.category;
     try { const r = await api("/api/shipments", { method: "POST", body: JSON.stringify(body) }); selected = r.shipment.id; await load(); }
     catch (err) { $("#addErr").textContent = err.message; }
+  };
+  $("#importFile").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $("#importMsg").textContent = "Importing…";
+    try {
+      const r = await api("/api/import", { method: "POST", body: await f.text() });
+      $("#importMsg").textContent = "Imported " + r.imported + " of " + r.total + " (" + r.skipped + " already here, " + r.archived + " archived, " + r.polling + " still tracking).";
+      await load();
+    } catch (err) { $("#importMsg").innerHTML = '<span class="err">' + esc(err.message) + "</span>"; }
   };
 }
 
@@ -194,11 +211,11 @@ async function showEmails() {
 
 function seg(el, cb) { el.querySelectorAll("button").forEach((b) => b.onclick = () => { el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cb(b.dataset.v); }); }
 seg($("#dir"), (v) => { dir = v; renderList(); });
-seg($("#view"), (v) => { view = v; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
+seg($("#view"), (v) => { view = v; selected = null; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
 $("#addBtn").onclick = showAdd;
 $("#list").onclick = (e) => { const r = e.target.closest(".row"); if (r) showDetail(r.dataset.id); };
 load().catch((e) => { $("#list").innerHTML = '<p class="empty err">' + esc(e.message) + "</p>"; });
-setInterval(() => { if (view === "list") load(); }, 60000);
+setInterval(() => { if (view !== "emails") load(); }, 60000);
 </script>
 </body>
 </html>`;

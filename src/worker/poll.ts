@@ -1,6 +1,6 @@
 // Scheduled carrier polling with an adaptive cadence. Direct carrier APIs first;
 // 17TRACK only for numbers we can't track directly (its free quota is small).
-import { CarrierError, createAdapter, type CarrierEnv, type CarrierId, type ShipmentStatus } from "../carriers/index.ts";
+import { CarrierError, createAdapter, type CarrierEnv, type CarrierId, type ShipmentStatus, type TrackingResult } from "../carriers/index.ts";
 import {
   CARRIER_NOT_REGISTRABLE,
   DAILY_LIMIT,
@@ -64,13 +64,20 @@ async function viaSeventeen(
   }
 }
 
-export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment): Promise<PollOutcome> {
+export interface PollOptions {
+  /** False keeps the lookup to free carrier APIs (no 17TRACK credit). */
+  allowFallback?: boolean;
+  /** Returns a reason to discard a carrier result instead of applying it. */
+  reject?: (r: TrackingResult) => string | null;
+}
+
+export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts: PollOptions = {}): Promise<PollOutcome> {
   if (!s.carrier || !s.tracking_number) {
     await recordPollError(db, s.id, "no carrier or tracking number", null);
     return { id: s.id, title: s.title, ok: false, error: "no carrier or tracking number" };
   }
   const t = s as Shipment & { carrier: CarrierId; tracking_number: string };
-  const agg = seventeenTrackFrom(env);
+  const agg = opts.allowFallback === false ? undefined : seventeenTrackFrom(env);
   if (agg && s.aggregator === "17track") return viaSeventeen(db, agg, t, "registered");
 
   const adapter = createAdapter(s.carrier, env);
@@ -83,6 +90,11 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment): Pro
   }
   try {
     const r = await adapter.track(s.tracking_number);
+    const why = opts.reject?.(r);
+    if (why) {
+      await recordPollError(db, s.id, why, null);
+      return { id: s.id, title: s.title, ok: false, error: why, via: "carrier" };
+    }
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
     return { id: s.id, title: s.title, ok: true, changed, status: r.status, via: "carrier" };
   } catch (err) {
@@ -95,6 +107,29 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment): Pro
     await recordPollError(db, s.id, msg, at(retry));
     return { id: s.id, title: s.title, ok: false, error: msg, via: "carrier" };
   }
+}
+
+/**
+ * An imported row's one lookup, the first time it's opened. Free carrier APIs only,
+ * and it isn't left scheduled unless the package is genuinely still moving.
+ */
+export async function lookupImportedOnce(db: D1Database, env: CarrierEnv, s: Shipment): Promise<PollOutcome | null> {
+  if (s.created_via !== "import" || s.last_polled_at || !s.carrier || !s.tracking_number) return null;
+  // Carriers reuse numbers after a year or two; data from well after the import's
+  // own dates belongs to someone else's package and must not overwrite history.
+  const era = Date.parse(s.delivered_at ?? s.created_at) + 60 * 24 * HOUR;
+  const reject = (r: TrackingResult) => {
+    const newest = r.events.map((e) => Date.parse(e.timestamp)).filter((t) => !Number.isNaN(t)).sort((a, b) => b - a)[0];
+    if (newest !== undefined ? newest > era : s.status === "delivered" && r.status !== "delivered")
+      return "Carrier returned a newer package under this number (numbers get reused); kept the imported history.";
+    return null;
+  };
+  const out = await pollOne(db, env, s, { allowFallback: false, reject });
+  const stale = Date.now() - Date.parse(s.created_at) > 45 * 24 * HOUR;
+  if (s.archived_at || stale || out.status === "delivered" || s.status === "delivered" || !out.ok) {
+    await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ?").bind(s.id).run();
+  }
+  return out;
 }
 
 export async function pollDue(db: D1Database, env: CarrierEnv): Promise<PollOutcome[]> {

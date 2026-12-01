@@ -1,6 +1,7 @@
 // D1 data access. Kept to plain SQL so it ports to SQLite (better-sqlite3)
 // if Inbound ever moves to a Docker container.
 import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/types.ts";
+import type { ImportRow } from "../ingest/deliveries-import.ts";
 import type { Category, Direction, ParsedShipment } from "../ingest/parse.ts";
 
 export interface Shipment {
@@ -31,6 +32,8 @@ export interface Shipment {
   last_poll_error: string | null;
   /** "17track" once registered there as a fallback. */
   aggregator: string | null;
+  /** Source uuid for rows imported from a Deliveries export. */
+  import_ref: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -49,14 +52,12 @@ export interface EventRow {
 const now = () => new Date().toISOString();
 
 export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
-  const where = opts.archived ? "archived_at IS NOT NULL" : "archived_at IS NULL";
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM shipments WHERE ${where}
+  const sql = opts.archived
+    ? "SELECT * FROM shipments WHERE archived_at IS NOT NULL ORDER BY COALESCE(delivered_at, archived_at) DESC"
+    : `SELECT * FROM shipments WHERE archived_at IS NULL
        ORDER BY CASE status WHEN 'delivered' THEN 1 ELSE 0 END,
-                eta_date IS NULL, eta_date, created_at DESC`,
-    )
-    .all<Shipment>();
+                eta_date IS NULL, eta_date, created_at DESC`;
+  const { results } = await db.prepare(sql).all<Shipment>();
   return results;
 }
 
@@ -131,7 +132,7 @@ export interface NewShipment {
   etaDate?: string | null;
   etaSource?: string | null;
   needsReview?: boolean;
-  createdVia: "email" | "app" | "mcp" | "api";
+  createdVia: "email" | "app" | "mcp" | "api" | "import";
   sourceEmailId?: string | null;
 }
 
@@ -168,6 +169,57 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
     )
     .run();
   return (await getShipment(db, id))!;
+}
+
+/**
+ * Stores Deliveries-export rows. Archived, delivered and stale rows are never
+ * scheduled for polling; they're looked up once, when first opened. Rows whose
+ * uuid or carrier+number is already here are skipped.
+ */
+export async function insertImported(db: D1Database, rows: ImportRow[]): Promise<{ inserted: number; polling: number }> {
+  const ts = now();
+  let inserted = 0;
+  let polling = 0;
+  for (let i = 0; i < rows.length; i += 50) {
+    const chunk = rows.slice(i, i + 50);
+    const active = chunk.map(
+      (r) =>
+        !r.archived && r.status !== "delivered" && !!r.carrier && !!r.trackingNumber &&
+        Date.now() - Date.parse(r.createdAt) < 45 * 86400_000,
+    );
+    const res = await db.batch(
+      chunk.map((r, j) => {
+        return db
+          .prepare(
+            `INSERT OR IGNORE INTO shipments (id, title, carrier, tracking_number, direction, status, eta_date, eta_source,
+               delivered_at, carrier_url, created_via, import_ref, next_poll_at, archived_at, created_at, updated_at)
+             VALUES (?,?,?,?, 'inbound', ?,?,?,?,?, 'import', ?,?,?,?,?)`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            r.title,
+            r.carrier,
+            r.trackingNumber,
+            r.status,
+            r.etaDate,
+            r.etaDate ? "import" : null,
+            r.deliveredAt,
+            r.carrierUrl,
+            r.importRef,
+            active[j] ? ts : null,
+            r.archivedAt,
+            r.createdAt,
+            ts,
+          );
+      }),
+    );
+    res.forEach((x, j) => {
+      if (!x.meta.changes) return;
+      inserted++;
+      if (active[j]) polling++;
+    });
+  }
+  return { inserted, polling };
 }
 
 const EDITABLE = [

@@ -67,6 +67,16 @@ curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<worker-url>/api/ing
 
 Leave off `?dry_run=1` to save the result for real. Locally, `npm run parse -- message.eml` runs the same parser, and `node src/cli/peek-email.ts message.eml "regex"` shows the text the parser sees.
 
+## Importing history from Deliveries
+
+In Deliveries, export your packages (a `.deliveries` file), then in Inbound click **+ Add → Import from Deliveries**, or:
+
+```bash
+curl -u x:$APP_PASSWORD --data-binary @export.deliveries https://inbound.linger.dev/api/import
+```
+
+Archived and delivered packages land in the **Archive** tab and are never polled. The first time you open one, Inbound asks the carrier once (free APIs only, never 17TRACK); if the carrier answers with a newer package that reused the number, the imported history is kept. Only unarchived packages from the last 45 days are tracked normally. Re-importing the same file skips what's already here. Add `?dry_run=1` to preview.
+
 ## Local development
 
 ```bash

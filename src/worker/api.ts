@@ -8,6 +8,7 @@ import {
   findByTracking,
   getEvents,
   getShipment,
+  insertImported,
   listShipments,
   recentEmails,
   updateShipment,
@@ -16,7 +17,8 @@ import {
 import { SeventeenTrackError, seventeenTrackFrom } from "../carriers/seventeentrack.ts";
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
-import { pollDue, pollOne } from "./poll.ts";
+import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
+import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
@@ -41,8 +43,10 @@ app.get("/api/shipments", async (c) => {
 });
 
 app.get("/api/shipments/:id", async (c) => {
-  const s = await getShipment(c.env.DB, c.req.param("id"));
+  let s = await getShipment(c.env.DB, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
+  // Imported history is looked up once, when first opened, never on a schedule.
+  if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, s.id))!;
   return c.json({ ...s, events: await getEvents(c.env.DB, s.id) });
 });
 
@@ -83,6 +87,24 @@ app.patch("/api/shipments/:id", async (c) => {
   if (patch.eta_date !== undefined) patch.eta_source = patch.eta_date ? "manual" : null;
   const s = await updateShipment(c.env.DB, c.req.param("id"), patch);
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
+});
+
+// Body: a Junecloud Deliveries export (.deliveries). Re-importing the same file is safe.
+app.post("/api/import", async (c) => {
+  let rows;
+  try {
+    rows = parseDeliveriesExport(JSON.parse(await c.req.text()));
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "invalid file" }, 400);
+  }
+  const summary = {
+    total: rows.length,
+    archived: rows.filter((r) => r.archived).length,
+    delivered: rows.filter((r) => r.status === "delivered").length,
+  };
+  if (c.req.query("dry_run") === "1") return c.json({ ...summary, dry_run: true, rows: rows.slice(0, 50) });
+  const { inserted, polling } = await insertImported(c.env.DB, rows);
+  return c.json({ ...summary, imported: inserted, skipped: rows.length - inserted, polling });
 });
 
 app.post("/api/shipments/:id/delivered", async (c) => {
