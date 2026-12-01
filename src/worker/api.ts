@@ -91,14 +91,16 @@ app.patch("/api/shipments/:id", async (c) => {
 
 // Body: a Junecloud Deliveries export (.deliveries). Re-importing the same file is safe.
 app.post("/api/import", async (c) => {
-  let rows;
+  let report;
   try {
-    rows = parseDeliveriesExport(JSON.parse(await c.req.text()));
+    report = parseDeliveriesExport(JSON.parse(await c.req.text()));
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : "invalid file" }, 400);
   }
+  const rows = report.rows;
   const summary = {
     total: rows.length,
+    left_out: report.skipped,
     archived: rows.filter((r) => r.archived).length,
     delivered: rows.filter((r) => r.status === "delivered").length,
   };

@@ -191,16 +191,21 @@ export async function insertImported(db: D1Database, rows: ImportRow[]): Promise
       chunk.map((r, j) => {
         return db
           .prepare(
-            `INSERT OR IGNORE INTO shipments (id, title, carrier, tracking_number, direction, status, eta_date, eta_source,
-               delivered_at, carrier_url, created_via, import_ref, next_poll_at, archived_at, created_at, updated_at)
-             VALUES (?,?,?,?, 'inbound', ?,?,?,?,?, 'import', ?,?,?,?,?)`,
+            `INSERT OR IGNORE INTO shipments (id, title, carrier, tracking_number, order_number, merchant, direction,
+               status, status_text, last_location, eta_date, eta_source, delivered_at, carrier_url, created_via,
+               import_ref, next_poll_at, archived_at, created_at, updated_at)
+             VALUES (?,?,?,?,?,?, 'inbound', ?,?,?,?,?,?,?, 'import', ?,?,?,?,?)`,
           )
           .bind(
             crypto.randomUUID(),
             r.title,
             r.carrier,
             r.trackingNumber,
+            r.orderNumber,
+            r.merchant,
             r.status,
+            r.statusText,
+            r.lastLocation,
             r.etaDate,
             r.etaDate ? "import" : null,
             r.deliveredAt,

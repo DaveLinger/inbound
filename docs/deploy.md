@@ -69,11 +69,9 @@ Leave off `?dry_run=1` to save the result for real. Locally, `npm run parse -- m
 
 ## Importing history from Deliveries
 
-In Deliveries, export your packages (a `.deliveries` file), then in Inbound click **+ Add → Import from Deliveries**, or:
+In Deliveries, export your packages (a `.deliveries` file), then in Inbound click **+ Add → Import from Deliveries**. The page uploads it in batches of about 40 (a 1,600-package export is ~40 small requests), which keeps each request inside Workers' free-plan limits; `POST /api/import` accepts any slice of the export's JSON array.
 
-```bash
-curl -u x:$APP_PASSWORD --data-binary @export.deliveries https://inbound.linger.dev/api/import
-```
+Amazon entries carry an order number rather than a tracking number, so they're stored as history but never tracked. Entries with neither (stray emails Deliveries captured) are left out, and the same tracking number added twice is merged.
 
 Archived and delivered packages land in the **Archive** tab and are never polled. The first time you open one, Inbound asks the carrier once (free APIs only, never 17TRACK); if the carrier answers with a newer package that reused the number, the imported history is kept. Only unarchived packages from the last 45 days are tracked normally. Re-importing the same file skips what's already here. Add `?dry_run=1` to preview.
 

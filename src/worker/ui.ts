@@ -54,15 +54,48 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .row.outbound .t { justify-content: flex-end; }
 .row .s { font-size: 13px; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 1px; }
-#detail { padding: 20px 24px; }
-#detail h2 { margin: 0 0 4px; font-size: 24px; }
+#detail { padding: 24px 28px; --c: var(--ink); --c-bg: var(--panel); }
+#detail.c-ups { --c: var(--ups); --c-bg: var(--ups-bg); }
+#detail.c-fedex { --c: var(--fedex); --c-bg: var(--fedex-bg); }
+#detail.c-usps { --c: var(--usps); --c-bg: var(--usps-bg); }
+#detail.outbound { --c: var(--out); --c-bg: var(--out-bg); }
+#detail h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.015em; line-height: 1.2; }
 .muted { color: var(--muted); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.actions button, .actions a { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 10px; font: inherit; text-decoration: none; cursor: pointer; }
-.events { list-style: none; padding: 0; margin: 16px 0; border-left: 2px solid var(--line); }
-.events li { padding: 6px 0 6px 14px; position: relative; }
-.events li::before { content: ""; position: absolute; left: -6px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
-.events li:first-child::before { background: var(--accent); }
+.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.chip.carrier { background: var(--c-bg); color: var(--c); border-color: transparent; letter-spacing: 0.03em; }
+.hero { display: flex; gap: 14px; align-items: center; margin: 20px 0 6px; padding: 16px 18px; border-radius: 14px; background: var(--c-bg); color: var(--c); }
+.hero .ic { width: 30px; height: 30px; }
+.hero b { display: block; font-size: 19px; letter-spacing: -0.01em; }
+.hero span { font-size: 14px; opacity: 0.85; }
+.hero.exception { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 14px 0 4px; }
+.progress i { height: 4px; border-radius: 2px; background: var(--line); }
+.progress i.on { background: var(--c); }
+.progress.exception i.on { background: var(--warn); }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 11px; color: var(--muted); }
+.steps span.on { color: var(--c); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.actions button, .actions a { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 9px; padding: 7px 12px; font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.actions button:hover, .actions a:hover { border-color: var(--muted); }
+.actions .main { background: var(--c); color: var(--bg); border-color: transparent; font-weight: 600; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; margin: 4px 0 8px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 14px; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; min-width: 0; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; letter-spacing: 0.02em; }
+.copy { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; }
+.copy:hover { color: var(--ink); }
+.small { font-size: 12px; }
+.day { margin: 20px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.events { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--line); margin-left: 5px; }
+.events li { padding: 6px 0 10px 18px; position: relative; color: var(--muted); }
+.events li b { font-weight: 550; }
+.events li::before { content: ""; position: absolute; left: -6px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.events li.latest { color: var(--ink); }
+.events li.latest b { font-weight: 650; }
+.events li.latest::before { background: var(--c); box-shadow: 0 0 0 4px var(--c-bg); }
+.events .when { font-size: 13px; }
 .err { color: var(--warn); }
 form.add { display: grid; gap: 8px; max-width: 420px; }
 form.add input, form.add select { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
@@ -135,35 +168,142 @@ function renderList() {
       '<div class="days">' + badge + '</div><div>' +
       '<div class="t"><span class="tt" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
-      '<div class="s">' + esc(s.last_location || s.status_text || "No additional information") + "</div>" +
+      '<div class="s">' + esc(place(s.last_location) || s.status_text || "No additional information") + "</div>" +
       "</div></div>";
   }).join("");
 }
+
+const ICON = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+  truck: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62L18.3 9.38a1 1 0 0 0-.78-.38H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  done: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+};
+const icon = (n) => '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + "</svg>";
+const CARRIER_NAME = { ups: "UPS", fedex: "FedEx", usps: "USPS" };
+
+function time12(hm) {
+  const [h, m] = hm.split(":").map(Number);
+  if (Number.isNaN(h)) return hm;
+  return ((h % 12) || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM");
+}
+/** "11:20–15:20" → "11:20 AM – 3:20 PM" */
+function windowText(w) {
+  const parts = String(w || "").split(/[–-]/).map((x) => x.trim());
+  return parts.length === 2 && parts.every((x) => x.includes(":")) ? time12(parts[0]) + " – " + time12(parts[1]) : (w || "");
+}
+/** "Today", "Tomorrow", "Monday", or "Mon, Dec 14". */
+function friendlyDay(date) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const d = new Date(date); d.setHours(0, 0, 0, 0);
+  const diff = Math.round((d - today) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  if (diff > 1 && diff < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+function clock(iso) { return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " hr ago";
+  const d = Math.round(s / 86400);
+  return d === 1 ? "yesterday" : d + " days ago";
+}
+/** "CITY OF INDUSTRY, CA, US" → "City of Industry, CA" */
+function place(loc) {
+  if (!loc) return "";
+  const parts = loc.split(",").map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1 && /^(US|USA)$/i.test(parts[parts.length - 1])) parts.pop();
+  return parts.map((p) => p.length <= 3 ? p.toUpperCase() : p === p.toUpperCase()
+    ? p.toLowerCase().split(" ").map((w, i) => i && ["of", "the", "and", "de"].includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
+    : p).join(", ");
+}
+
+function hero(s) {
+  const out = s.direction === "outbound";
+  const win = windowText(s.eta_window);
+  const detail = s.status_text && !/^(on the way|in transit|delivered)$/i.test(s.status_text) ? s.status_text : "";
+  if (s.status === "delivered") {
+    const when = s.delivered_at ? friendlyDay(s.delivered_at) + (s.delivered_at.slice(11, 16) !== "12:00" ? " at " + clock(s.delivered_at) : "") : "";
+    return ["done", out ? "Delivered to recipient" : "Delivered", when || detail];
+  }
+  if (s.status === "exception") return ["alert", "Delivery exception", s.status_text || "Check the carrier for details"];
+  if (s.status === "out_for_delivery") return ["pin", "Out for delivery", win ? "Expected " + win : detail || "Arriving today"];
+  if (s.eta_date) {
+    const d = daysUntil(s.eta_date);
+    const lead = d > 1 ? "in " + d + " days" : d < 0 ? "was expected " + friendlyDay(s.eta_date + "T00:00:00").toLowerCase() : "";
+    return ["truck", (out ? "Arrives " : "Arriving ") + friendlyDay(s.eta_date + "T00:00:00"), [lead, win].filter(Boolean).join(" · ") || detail];
+  }
+  if (s.status === "label_created") return ["box", "Label created", "Waiting for the carrier to pick it up"];
+  return ["clock", "Delivery date unknown", detail || (s.status === "in_transit" ? "In transit" : "No tracking updates yet")];
+}
+
+const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery: 2, delivered: 3 };
 
 async function showDetail(id) {
   selected = id;
   renderList();
   const s = await api("/api/shipments/" + id);
-  const eta = s.eta_date ? (s.eta_date + (s.eta_window ? " · " + s.eta_window : "") + " (" + (s.eta_source || "?") + ")") : "unknown";
+  const [ic, head, sub] = hero(s);
+  const stage = STAGE[s.status] ?? -1;
+  const exc = s.status === "exception" ? " exception" : "";
+  const carrier = CARRIER_NAME[s.carrier] || (s.carrier ? s.carrier.toUpperCase() : "");
+  const etaFact = s.eta_date
+    ? esc(new Date(s.eta_date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) +
+      (s.eta_window ? " · " + esc(windowText(s.eta_window)) : "") +
+      ' <span class="muted small">' + esc({ carrier: "from " + (carrier || "carrier"), email: "from email", manual: "set by you", import: "from Deliveries" }[s.eta_source] || "") + "</span>"
+    : '<span class="muted">Unknown</span>';
+
+  // Events grouped by day; only the newest is full strength.
+  let lastDay = "", evHtml = "";
+  s.events.forEach((e, i) => {
+    const day = friendlyDay(e.timestamp);
+    if (day !== lastDay) { evHtml += (lastDay ? "</ul>" : "") + '<div class="day">' + esc(day) + '</div><ul class="events">'; lastDay = day; }
+    evHtml += '<li class="' + (i === 0 ? "latest" : "") + '"><b>' + esc(e.description) + '</b><div class="when">' + esc(clock(e.timestamp)) +
+      (e.location ? " · " + esc(place(e.location)) : "") + (e.source === "email" ? " · from email" : "") + "</div></li>";
+  });
+  evHtml = evHtml ? evHtml + "</ul>" : '<p class="muted">No tracking updates yet.</p>';
+
+  $("#detail").className = s.direction === "outbound" ? "outbound" : s.carrier ? "c-" + s.carrier : "";
   $("#detail").innerHTML =
     "<h2>" + esc(s.title) + "</h2>" +
-    '<div class="muted">' + esc([s.merchant, s.direction, s.category].filter(Boolean).join(" · ")) + "</div>" +
-    "<p><b>" + esc(statusLine(s)) + "</b><br>" + esc(s.status_text || "") + "</p>" +
-    '<div class="actions">' +
-      '<button data-act="delivered">Mark delivered</button>' +
-      '<button data-act="refresh">Refresh</button>' +
-      '<button data-act="edit">Edit</button>' +
-      '<button data-act="archive">Archive</button>' +
-      (s.carrier_url || s.tracking_number ? '<a target="_blank" rel="noopener" href="' + esc(s.carrier_url || "#") + '">View online</a>' : "") +
+    '<div class="chips">' +
+      (carrier ? '<span class="chip carrier">' + esc(carrier) + "</span>" : "") +
+      '<span class="chip">' + (s.direction === "outbound" ? "Outgoing" : "Incoming") + "</span>" +
+      (s.category ? '<span class="chip">' + esc(s.category) + "</span>" : "") +
+      (s.merchant ? '<span class="chip">' + esc(s.merchant) + "</span>" : "") +
     "</div>" +
-    "<table>" +
-      "<tr><th>Tracking</th><td>" + esc((s.carrier || "?").toUpperCase() + " " + (s.tracking_number || "—")) + "</td></tr>" +
-      "<tr><th>ETA</th><td>" + esc(eta) + "</td></tr>" +
-      "<tr><th>Last checked</th><td>" + esc(s.last_polled_at ? new Date(s.last_polled_at).toLocaleString() : "never") + (s.last_poll_error ? ' <span class="err">' + esc(s.last_poll_error) + "</span>" : "") + "</td></tr>" +
-    "</table>" +
-    '<ul class="events">' + (s.events.length ? s.events.map((e) =>
-      "<li><b>" + esc(e.description) + "</b><br><span class=\\"muted\\">" + esc(new Date(e.timestamp).toLocaleString()) + (e.location ? " · " + esc(e.location) : "") + (e.source === "email" ? " · from email" : "") + "</span></li>").join("") : "<li class=\\"muted\\">No tracking events yet.</li>") + "</ul>";
+    '<div class="hero' + exc + '">' + icon(ic) + "<div><b>" + esc(head) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div></div>" +
+    '<div class="progress' + exc + '">' + [0, 1, 2, 3].map((k) => "<i" + (k <= stage ? ' class="on"' : "") + "></i>").join("") + "</div>" +
+    '<div class="steps">' + ["Label", "Shipped", "Out for delivery", "Delivered"].map((t, k) => "<span" + (k === stage ? ' class="on"' : "") + ">" + t + "</span>").join("") + "</div>" +
+    '<div class="actions">' +
+      (s.status !== "delivered" ? '<button class="main" data-act="delivered">' + icon("check") + "Mark delivered</button>" : "") +
+      '<button data-act="refresh">' + icon("refresh") + "Refresh</button>" +
+      '<button data-act="edit">' + icon("edit") + "Edit</button>" +
+      (s.archived_at ? "" : '<button data-act="archive">' + icon("archive") + "Archive</button>") +
+      (s.carrier_url ? '<a target="_blank" rel="noopener" href="' + esc(s.carrier_url) + '">' + icon("external") + "View on " + esc(carrier || "carrier") + "</a>" : "") +
+    "</div>" +
+    '<dl class="facts">' +
+      "<dt>Tracking</dt><dd>" + (s.tracking_number ? '<span class="mono">' + esc(s.tracking_number) + '</span><button class="copy" data-copy="' + esc(s.tracking_number) + '" title="Copy">' + icon("copy") + "</button>" : '<span class="muted">None yet</span>') + "</dd>" +
+      "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
+      "<dt>Last checked</dt><dd>" + (s.last_polled_at ? '<span title="' + esc(new Date(s.last_polled_at).toLocaleString()) + '">' + esc(ago(s.last_polled_at)) + "</span>" : '<span class="muted">Never</span>') +
+        (s.last_poll_error ? '<div class="err small">' + esc(s.last_poll_error) + "</div>" : "") + "</dd>" +
+    "</dl>" + evHtml;
   $("#detail").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(s, b.dataset.act));
+  $("#detail").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.title = "Copied"; b.style.color = "var(--ok)"; } catch {}
+  });
 }
 
 async function act(s, a) {
@@ -175,14 +315,16 @@ async function act(s, a) {
       const title = prompt("Name", s.title); if (title === null) return;
       const eta = prompt("Expected delivery (YYYY-MM-DD, blank to clear)", s.eta_date || ""); if (eta === null) return;
       const direction = prompt("Direction (inbound/outbound)", s.direction); if (direction === null) return;
-      await api("/api/shipments/" + s.id, { method: "PATCH", body: JSON.stringify({ title, eta_date: eta || null, direction, needs_review: 0 }) });
+      const patch = { title, direction, needs_review: 0 };
+      if ((eta || null) !== (s.eta_date || null)) patch.eta_date = eta || null;
+      await api("/api/shipments/" + s.id, { method: "PATCH", body: JSON.stringify(patch) });
     }
   } catch (e) { alert(e.message); }
   await load();
 }
 
 function showAdd() {
-  selected = null; renderList();
+  selected = null; renderList(); $("#detail").className = "";
   $("#detail").innerHTML = "<h2>Add a package</h2>" +
     '<form class="add" id="addForm">' +
     '<input name="tracking_number" placeholder="Tracking number" autocomplete="off">' +
@@ -200,12 +342,40 @@ function showAdd() {
   };
   $("#importFile").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    $("#importMsg").textContent = "Importing…";
+    const msg = $("#importMsg");
+    let items;
+    try { items = JSON.parse(await f.text()); if (!Array.isArray(items)) throw new Error("not a Deliveries export"); }
+    catch (err) { msg.innerHTML = '<span class="err">' + esc(err.message) + "</span>"; return; }
+    // Send only the fields the importer reads, in small batches (Worker request limits).
+    // Sorting by number keeps duplicate entries in the same batch so they merge.
+    const slim = items.map((x) => {
+      const p = (x.data && x.data.packages && x.data.packages[0]) || {};
+      return { uuid: x.uuid, no: x.no, from: x.from, name: x.name, archived: x.archived, markedComplete: x.markedComplete,
+        removed: x.removed, modified: x.modified, date: x.date, extra: typeof x.extra === "string" ? x.extra.slice(0, 500) : x.extra,
+        source: x.source ? { type: x.source.type } : undefined,
+        data: { url: x.data && x.data.url, statusChangedDate: x.data && x.data.statusChangedDate, refreshDate: x.data && x.data.refreshDate,
+          packages: [{ dateString: p.dateString, deliveredDateString: p.deliveredDateString, shippedDateString: p.shippedDateString, icon: p.icon, status: p.status, name: p.name }] } };
+    });
+    const key = (x) => String(x.no || "").replace(/\\s/g, "").toUpperCase() || "~" + x.uuid;
+    slim.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+    const batches = [];
+    for (let i = 0; i < slim.length;) {
+      let j = Math.min(i + 40, slim.length);
+      while (j < slim.length && key(slim[j]) === key(slim[j - 1])) j++;
+      batches.push(slim.slice(i, j)); i = j;
+    }
+    const t = { imported: 0, skipped: 0, polling: 0, archived: 0, noNumber: 0, merged: 0 };
     try {
-      const r = await api("/api/import", { method: "POST", body: await f.text() });
-      $("#importMsg").textContent = "Imported " + r.imported + " of " + r.total + " (" + r.skipped + " already here, " + r.archived + " archived, " + r.polling + " still tracking).";
+      for (let k = 0; k < batches.length; k++) {
+        msg.textContent = "Importing… " + Math.round((k / batches.length) * 100) + "%";
+        const r = await api("/api/import", { method: "POST", body: JSON.stringify(batches[k]) });
+        t.imported += r.imported; t.skipped += r.skipped; t.polling += r.polling; t.archived += r.archived;
+        t.noNumber += r.left_out.noNumber; t.merged += r.left_out.merged;
+      }
+      msg.textContent = "Imported " + t.imported + " packages" + (t.polling ? " (" + t.polling + " still tracking)" : "") + ". " +
+        t.skipped + " were already here, " + t.merged + " duplicates merged, " + t.noNumber + " entries without a tracking or order number left out.";
       await load();
-    } catch (err) { $("#importMsg").innerHTML = '<span class="err">' + esc(err.message) + "</span>"; }
+    } catch (err) { msg.innerHTML = '<span class="err">Stopped: ' + esc(err.message) + ". Importing again resumes; finished packages are skipped.</span>"; }
   };
 }
 
@@ -221,7 +391,7 @@ async function showEmails() {
 
 function seg(el, cb) { el.querySelectorAll("button").forEach((b) => b.onclick = () => { el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cb(b.dataset.v); }); }
 seg($("#dir"), (v) => { dir = v; renderList(); });
-seg($("#view"), (v) => { view = v; selected = null; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
+seg($("#view"), (v) => { view = v; selected = null; $("#detail").className = ""; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
 $("#addBtn").onclick = showAdd;
 $("#list").onclick = (e) => { const r = e.target.closest(".row"); if (r) showDetail(r.dataset.id); };
 load().catch((e) => { $("#list").innerHTML = '<p class="empty err">' + esc(e.message) + "</p>"; });
