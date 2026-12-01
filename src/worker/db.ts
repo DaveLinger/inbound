@@ -52,11 +52,14 @@ export interface EventRow {
 const now = () => new Date().toISOString();
 
 export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
+  // started_at: the first real carrier scan (not just "label created"), for the progress fill.
   const sql = opts.archived
     ? "SELECT * FROM shipments WHERE archived_at IS NOT NULL ORDER BY COALESCE(delivered_at, archived_at) DESC"
-    : `SELECT * FROM shipments WHERE archived_at IS NULL
-       ORDER BY CASE status WHEN 'delivered' THEN 1 ELSE 0 END,
-                eta_date IS NULL, eta_date, created_at DESC`;
+    : `SELECT s.*, (SELECT MIN(e.timestamp) FROM events e
+                     WHERE e.shipment_id = s.id AND e.status NOT IN ('label_created', 'unknown')) AS started_at
+       FROM shipments s WHERE s.archived_at IS NULL
+       ORDER BY CASE s.status WHEN 'delivered' THEN 1 ELSE 0 END,
+                s.eta_date IS NULL, s.eta_date, s.created_at DESC`;
   const { results } = await db.prepare(sql).all<Shipment>();
   return results;
 }

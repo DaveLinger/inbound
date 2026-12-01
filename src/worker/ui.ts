@@ -39,6 +39,9 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 /* Outgoing rows mirror incoming ones, like sent messages: text right-aligned, day count on the right. */
 .row.outbound { grid-template-columns: 1fr 56px; text-align: right; }
 .row.outbound .days { order: 2; }
+/* Progress fill: a stronger shade of the row's own color sweeps across as the package travels. */
+.row[style*="--p"] { background-image: linear-gradient(90deg, color-mix(in srgb, currentColor 16%, transparent) var(--p), transparent var(--p)); }
+.row.outbound[style*="--p"] { background-image: linear-gradient(270deg, color-mix(in srgb, currentColor 16%, transparent) var(--p), transparent var(--p)); }
 .row.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row.delivered { opacity: 0.6; }
 .days { text-align: center; }
@@ -73,6 +76,7 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 14px 0 4px; }
 .progress i { height: 4px; border-radius: 2px; background: var(--line); }
 .progress i.on { background: var(--c); }
+.progress i.part { background: linear-gradient(90deg, var(--c) var(--f), var(--line) var(--f)); }
 .progress.exception i.on { background: var(--warn); }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 11px; color: var(--muted); }
 .steps span.on { color: var(--c); font-weight: 600; }
@@ -170,13 +174,31 @@ async function load() {
   if (selected && !editing) showDetail(selected);
 }
 
+/**
+ * How far along a package is, 0–100, or null when there's no ETA to measure against.
+ * Undelivered packages never pass 90%: in transit fills up to 85%, out for delivery is 90%,
+ * and a late package stays where it is until it's actually delivered.
+ */
+function progress(s, startedAt) {
+  if (s.status === "delivered") return { pct: 100, transit: 1 };
+  if (s.status === "out_for_delivery") return { pct: 90, transit: 1 };
+  if (!s.eta_date || s.status === "label_created" || s.status === "exception") return null;
+  const start = Date.parse(startedAt || s.created_at);
+  const endClock = (String(s.eta_window || "").split(/[–-]/)[1] || "").trim();
+  const end = new Date(s.eta_date + "T" + (/^[0-9]{1,2}:[0-9]{2}$/.test(endClock) ? endClock.padStart(5, "0") : "23:59") + ":00").getTime();
+  if (!(end > start)) return null;
+  const transit = Math.min(1, Math.max(0, (Date.now() - start) / (end - start)));
+  return { pct: Math.round(transit * 85), transit };
+}
+
 function renderList() {
   const rows = shipments.filter((s) => dir === "all" || s.direction === dir);
   if (!rows.length) { $("#list").innerHTML = view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
   $("#list").innerHTML = rows.map((s) => {
     const d = daysUntil(s.eta_date);
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
-    return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '">' +
+    const pr = s.status === "delivered" ? null : progress(s, s.started_at);
+    return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '"' + (pr && pr.pct > 0 ? ' style="--p:' + pr.pct + '%" title="' + pr.pct + '% of the way"' : "") + ">" +
       '<div class="days">' + badge + '</div><div>' +
       '<div class="t"><span class="tt" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
@@ -284,7 +306,10 @@ async function showDetail(id) {
   renderList();
   const s = await api("/api/shipments/" + id);
   const [ic, head, sub] = hero(s);
-  const stage = STAGE[s.status] ?? -1;
+  // An ETA with no status yet (email or import) still counts as shipped.
+  const firstScan = s.events.filter((e) => e.status !== "label_created" && e.status !== "unknown").map((e) => e.timestamp).sort()[0];
+  const pr = progress(s, firstScan);
+  const stage = STAGE[s.status] ?? (pr ? 1 : -1);
   const exc = s.status === "exception" ? " exception" : "";
   const carrier = CARRIER_NAME[s.carrier] || (s.carrier ? s.carrier.toUpperCase() : "");
   // The carrier's own page works whether or not Inbound can track the number yet.
@@ -315,7 +340,8 @@ async function showDetail(id) {
       (s.merchant ? '<span class="chip">' + esc(s.merchant) + "</span>" : "") +
     "</div>" +
     '<div class="hero' + exc + '">' + icon(ic) + "<div><b>" + esc(head) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div></div>" +
-    '<div class="progress' + exc + '">' + [0, 1, 2, 3].map((k) => "<i" + (k <= stage ? ' class="on"' : "") + "></i>").join("") + "</div>" +
+    '<div class="progress' + exc + '">' + [0, 1, 2, 3].map((k) =>
+      k === 1 && stage === 1 && pr && pr.transit < 1 ? '<i class="part" style="--f:' + Math.round(pr.transit * 100) + '%"></i>' : "<i" + (k <= stage ? ' class="on"' : "") + "></i>").join("") + "</div>" +
     '<div class="steps">' + ["Label", "Shipped", "Out for delivery", "Delivered"].map((t, k) => "<span" + (k === stage ? ' class="on"' : "") + ">" + t + "</span>").join("") + "</div>" +
     '<div class="actions">' +
       (s.status !== "delivered" ? '<button class="main" data-act="delivered">' + icon("check") + "Mark delivered</button>" : "") +
