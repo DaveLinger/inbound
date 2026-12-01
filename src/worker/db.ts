@@ -72,10 +72,13 @@ export async function dashboardStats(db: D1Database) {
          FROM events e JOIN shipments s ON s.id = e.shipment_id
         WHERE s.archived_at IS NULL ORDER BY julianday(e.timestamp) DESC LIMIT 7`,
     ),
-    // Last 12 months including this one, by carrier. A package counts in the month it was
+    // Last 12 months including this one, by carrier. Amazon orders with no carrier number get
+    // their own series instead of landing in Other. A package counts in the month it was
     // delivered, or the month it was added if it hasn't been.
     db.prepare(
-      `SELECT strftime('%Y-%m', COALESCE(delivered_at, created_at)) AS month, COALESCE(carrier, 'other') AS carrier, COUNT(*) AS n
+      `SELECT strftime('%Y-%m', COALESCE(delivered_at, created_at)) AS month,
+              CASE WHEN carrier IS NOT NULL THEN carrier WHEN merchant LIKE 'Amazon%' THEN 'amazon' ELSE 'other' END AS carrier,
+              COUNT(*) AS n
          FROM shipments WHERE COALESCE(delivered_at, created_at) >= date('now', 'start of month', '-11 months')
         GROUP BY 1, 2`,
     ),

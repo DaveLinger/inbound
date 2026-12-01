@@ -12,7 +12,7 @@ export const PAGE = /* html */ `<!doctype html>
   --usps: #1f4f9c; --usps-bg: #e6eefb; --out: #2f7d4f; --out-bg: #e5f4ea; --other: #4a4842; --other-bg: #efede8;
   --ok: #2f7d4f; --warn: #b3261e; --accent: #1d1c1a;
   /* Chart marks only: carrier hues re-stepped to pass the dataviz palette checks. */
-  --k-fedex: #7b3fd0; --k-ups: #b06a1f; --k-usps: #2f72d6; --k-other: #b8b4ac;
+  --k-amazon: #14907f; --k-fedex: #7b3fd0; --k-ups: #b06a1f; --k-usps: #2f72d6; --k-other: #b8b4ac;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -20,7 +20,7 @@ export const PAGE = /* html */ `<!doctype html>
     --ups: #d9a877; --ups-bg: #33251a; --fedex: #b99cf0; --fedex-bg: #2a1f40;
     --usps: #8fb4f2; --usps-bg: #18243a; --out: #7fd3a0; --out-bg: #16301f; --other: #c9c5bd; --other-bg: #262422;
     --ok: #6fcf97; --warn: #ff8a80; --accent: #f1efea;
-    --k-fedex: #9a6fe8; --k-ups: #c0812f; --k-usps: #3f8ae6; --k-other: #5d5a54;
+    --k-amazon: #1fab98; --k-fedex: #9a6fe8; --k-ups: #c0812f; --k-usps: #3f8ae6; --k-other: #5d5a54;
   }
 }
 * { box-sizing: border-box; }
@@ -620,8 +620,8 @@ async function showEmails() {
 
 // ---- Dashboard (detail pane with nothing selected) ----
 let dash = null;
-const K_ORDER = ["fedex", "ups", "usps", "other"]; // stack order bottom-up; keeps purple and blue apart
-const K_NAME = { fedex: "FedEx", ups: "UPS", usps: "USPS", other: "Other" };
+const K_ORDER = ["amazon", "fedex", "ups", "usps", "other"]; // stack order bottom-up; keeps purple and blue apart
+const K_NAME = { amazon: "Amazon", fedex: "FedEx", ups: "UPS", usps: "USPS", other: "Other" };
 let chartTable = false;
 const dashOn = () => view === "list" && !selected && !editing && !!$("#detail .dash");
 
@@ -694,7 +694,7 @@ function historyChart() {
   const now = new Date();
   for (let k = 11; k >= 0; k--) {
     const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
-    months.push({ key: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), d, n: { fedex: 0, ups: 0, usps: 0, other: 0 }, total: 0 });
+    months.push({ key: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), d, n: { amazon: 0, fedex: 0, ups: 0, usps: 0, other: 0 }, total: 0 });
   }
   for (const r of dash.monthly) {
     const m = months.find((x) => x.key === r.month); if (!m) continue;
