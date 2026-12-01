@@ -125,6 +125,8 @@ A quick test with **one CLI script that tracks one UPS and one FedEx number** se
   3. Forwarding domain: **`track.linger.dev`**. As of 2026-12-01, linger.dev's DNS is on Namecheap (`dns1/dns2.registrar-servers.com`). It has no MX or TXT records, and the apex and `www` point to 23.94.99.234. Email Routing requires the zone on Cloudflare, and putting just a subdomain on Cloudflare is an Enterprise feature. So Phase 0 includes **moving linger.dev's nameservers to Cloudflare** (free plan), after checking that the imported records include every existing subdomain.
   4. **No import.** Dave will provide one real tracking number per carrier for Phase 0/1 testing.
 
+- **Aggregator fallback (idea, 2026-12-01):** for numbers no direct adapter can track (UPS while its app is on hold, USPS numbers blocked by the MID rule, DHL, OnTrac, LaserShip, international), fall back to an aggregator such as 17TRACK's official API, which covers thousands of carriers and pushes updates by webhook. It would be a single `aggregator` adapter in `src/carriers/`. The poller calls it only after the direct carrier returns 401/403/404, or when detection finds no carrier, so the free or cheap quota goes to the hard cases. Before building: check the quota, pricing and terms (registration-based plans, auto-detect accuracy, whether personal use is allowed), and that the data source is the API, not scraping the consumer site.
+
 ### Forwarding-domain notes
 
 - Cloudflare Email Routing needs a domain whose DNS is on Cloudflare. It works on a **subdomain** (e.g. `track.example.com`), which leaves any existing mail on the main domain alone.
