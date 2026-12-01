@@ -9,6 +9,7 @@ import {
   getEvents,
   getSourceEmail,
   dashboardStats,
+  historyStats,
   amazonQueue,
   applyClientUpdate,
   getClientState,
@@ -43,7 +44,8 @@ app.use("*", async (c, next) => {
   })(c, next);
 });
 
-app.get("/", (c) => c.html(PAGE));
+// no-cache: always revalidate, so a deploy shows up on the next load.
+app.get("/", (c) => c.html(PAGE, 200, { "Cache-Control": "no-cache" }));
 
 app.get("/api/shipments", async (c) => {
   return c.json(await listShipments(c.env.DB, { archived: c.req.query("archived") === "1" }));
@@ -157,6 +159,7 @@ app.delete("/api/shipments/:id", async (c) => {
 
 app.post("/api/poll", async (c) => c.json(await pollDue(c.env.DB, c.env)));
 
+app.get("/api/history", async (c) => c.json(await historyStats(c.env.DB)));
 app.get("/api/dashboard", async (c) => {
   const [stats, amazon] = await Promise.all([dashboardStats(c.env.DB), getClientState(c.env.DB, "amazon")]);
   return c.json({ ...stats, amazon });

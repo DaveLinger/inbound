@@ -200,6 +200,31 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 .items .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .items a { color: inherit; text-decoration: none; }
 .items a:hover { text-decoration: underline; }
+.search { position: sticky; top: var(--hdr, 60px); z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.search .ic { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.search input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 9px; padding: 8px 10px; font: inherit; }
+.search input:focus { outline: 2px solid var(--ink); outline-offset: -1px; border-color: transparent; }
+.mhead { padding: 14px 16px 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--bg); }
+.cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cards + .cards { margin-top: 12px; }
+.cards:only-of-type, .dash .cards { grid-template-columns: 1fr; }
+.dash .cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tile small { font-size: 11px; }
+.share { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; margin: 2px 0 12px; }
+.share i { display: block; min-width: 3px; }
+.sharelist { list-style: none; margin: 0; padding: 0; }
+.sharelist li { display: grid; grid-template-columns: 10px 1fr auto 40px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.sharelist li:first-child { border-top: 0; }
+.sharelist i { width: 10px; height: 10px; border-radius: 3px; }
+.sharelist small { text-align: right; }
+.feed .dot.amazon { background: var(--k-amazon); }
+.ctable { font-size: 12px; }
+.ctable td:not(:first-child), .ctable th:not(:first-child) { text-align: right; }
+h3.sect { margin: 22px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.histdash { max-width: 1100px; }
+.histdash .date { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+#detail .histdash h2.big { font-size: 32px; margin: 4px 0 2px; letter-spacing: -0.02em; }
+.histdash .lede { color: var(--muted); margin: 0 0 22px; }
 .notice { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--warn); color: var(--ink); border-radius: 12px; padding: 10px 14px; margin: -8px 0 18px; font-size: 14px; }
 .notice .ic { width: 18px; height: 18px; color: var(--warn); flex: none; margin-top: 1px; }
 #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.5; display: none; white-space: nowrap; }
@@ -207,7 +232,7 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 @media (max-width: 760px) {
   .week { grid-template-columns: repeat(var(--cols), 128px); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cards { grid-template-columns: 1fr; }
+  .cards, .cards.two, .dash .cards.two { grid-template-columns: 1fr; }
 }
 
 .phone-only, #back { display: none; }
@@ -290,6 +315,9 @@ function dayName(eta) {
   return new Date(eta + "T00:00:00").toLocaleDateString(undefined, { weekday: "long" });
 }
 function statusLine(s) {
+  // "Delivered today", "Delivered Sat, Nov 28": relative words stay lowercase mid-sentence.
+  const rel = (d) => friendlyDay(d).replace(/^(Today|Yesterday|Tomorrow)$/, (w) => w.toLowerCase());
+  if (s.archived_at) return s.delivered_at ? "Delivered " + rel(s.delivered_at) : "Archived " + rel(s.archived_at);
   if (s.status === "delivered") return "Delivered";
   if (s.status === "out_for_delivery") return "Out for delivery";
   if (s.eta_date) return (s.direction === "outbound" ? "Arrives " : "Delivered by ") + dayName(s.eta_date);
@@ -301,6 +329,7 @@ async function load() {
   renderList();
   if (selected && !editing) showDetail(selected);
   else if (dashOn()) renderDashboard();
+  if (!selected && !editing && (view === "archive" || view === "stats") && !hist) refreshHistory();
   if (!selected && !editing && (view === "list" || view === "stats"))
     api("/api/dashboard").then((d) => { dash = d; if (dashOn()) renderDashboard(); if (isPhone() && view === "list" && !selected) renderList(); }).catch(() => {});
 }
@@ -325,11 +354,7 @@ function progress(s, startedAt) {
   return { pct: Math.round(transit * 85), transit };
 }
 
-function renderList() {
-  const rows = shipments.filter((s) => dir === "all" || s.direction === dir);
-  const top = isPhone() && view === "list" ? '<div class="mdash">' + dashTop(dashModel()) + "</div>" : "";
-  if (!rows.length) { $("#list").innerHTML = top + (view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'); return; }
-  $("#list").innerHTML = top + rows.map((s) => {
+function rowHtml(s) {
     const d = daysUntil(s.eta_date);
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     const pr = s.status === "delivered" ? null : progress(s, s.started_at);
@@ -339,11 +364,53 @@ function renderList() {
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
       '<div class="s">' + esc(place(s.last_location) || s.status_text || "No additional information") + "</div>" +
       "</div></div>";
-  }).join("");
+}
+
+let query = "";
+/** Every word must appear somewhere: name, store, recipient, numbers, carrier or item names. */
+function matches(s, words) {
+  if (!words.length) return true;
+  let items = "";
+  try { items = JSON.parse(s.items || "[]").map((i) => i.name).join(" "); } catch {}
+  const hay = [s.title, s.merchant, s.counterparty, s.tracking_number, s.order_number, CARRIER_NAME[s.carrier], s.status_text, items].join(" ").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+function renderList() {
+  const rows = shipments.filter((s) => dir === "all" || s.direction === dir);
+  if (view === "archive") return renderArchive(rows);
+  const top = isPhone() && view === "list" ? '<div class="mdash">' + dashTop(dashModel()) + "</div>" : "";
+  if (!rows.length) { $("#list").innerHTML = top + '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
+  $("#list").innerHTML = top + rows.map(rowHtml).join("");
+}
+
+/** Archive: a search box that stays put while typing, then the matches grouped by month. */
+function renderArchive(rows) {
+  if (!$("#list .search")) {
+    $("#list").innerHTML = '<div class="search">' + icon("search") + '<input type="search" id="q" autocomplete="off" spellcheck="false" enterkeyhint="search"></div><div id="rows"></div>';
+    const q = $("#q"); q.value = query;
+    let t; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { query = q.value; renderList(); }, 80); };
+  }
+  $("#q").placeholder = "Search " + rows.length.toLocaleString() + " packages";
+  const words = query.toLowerCase().split(/ +/).filter(Boolean);
+  const hits = rows.filter((s) => matches(s, words));
+  if (!hits.length) { $("#rows").innerHTML = '<p class="empty">' + (rows.length ? "No packages match “" + esc(query.trim()) + "”." : "Nothing archived.") + "</p>"; return; }
+  let html = words.length ? '<div class="mhead">' + hits.length.toLocaleString() + " match" + (hits.length === 1 ? "" : "es") + "</div>" : "", last = "";
+  for (const s of hits) {
+    const d = new Date(s.delivered_at || s.archived_at);
+    const key = d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    if (!words.length && key !== last) { html += '<div class="mhead">' + esc(key) + "</div>"; last = key; }
+    html += rowHtml(s);
+  }
+  $("#rows").innerHTML = html;
 }
 
 const ICON = {
   check: '<path d="M20 6 9 17l-5-5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-7"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
@@ -717,7 +784,7 @@ function enterDetail() {
 function leaveDetail() {
   editing = false; selected = null; $("#detail").className = "";
   if (view === "list") showDashboard();
-  else { setPane("list"); renderList(); $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; }
+  else { setPane("list"); renderList(); $("#detail").innerHTML = '<div class="histdash"></div>'; renderHistory(); }
   if (isPhone()) requestAnimationFrame(() => scrollTo(0, listScroll));
 }
 /** Back to the list: through history when we pushed an entry, so the stack stays tidy. */
@@ -794,18 +861,15 @@ function dashRest(m) {
     : '<li class="emptyfeed">No tracking updates yet.</li>';
   return '<div class="tiles">' + tile("truck", m.week, "Due this week") + tile("pin", m.ofd, "Out for delivery") +
       tile("alert", m.review, "Need a look", m.review ? "alert" : "") + tile("check", m.delivered, "Delivered, not archived") + "</div>" +
-    '<div class="cards"><div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div>" +
-    '<div class="card"><h3>Last 12 months<span class="sp"></span><button data-table>' + (chartTable ? "Show chart" : "Show table") + "</button></h3>" + historyChart() + "</div></div>";
+    '<div class="cards"><div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div></div>";
 }
 
 function renderDashboard() {
   const box = $("#detail .dash"); if (!box) return;
   const m = dashModel();
   // The phone's Stats tab skips the headline and week strip: those sit above its package list.
-  box.innerHTML = view === "stats" ? '<h2 class="big">Stats</h2>' + amazonNotice() + dashRest(m) : dashTop(m) + dashRest(m);
-  box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => showDetail(el.dataset.open));
-  const tb = box.querySelector("[data-table]"); if (tb) tb.onclick = () => { chartTable = !chartTable; renderDashboard(); };
-  wireTips(box);
+  box.innerHTML = view === "stats" ? '<h2 class="big">Stats</h2>' + amazonNotice() + dashRest(m) + '<h3 class="sect">History</h3>' + historyHtml() : dashTop(m) + dashRest(m);
+  wireHistory(box);
 }
 
 // Shown when the app last reported it can't read Amazon (signed out, or stuck at a bot check).
@@ -816,47 +880,105 @@ function amazonNotice() {
   return '<div class="notice">' + icon("alert") + "<span>" + esc(msg) + ' <span class="muted" title="' + esc(new Date(a.updated_at).toLocaleString()) + '">Reported ' + esc(ago(a.updated_at)) + ".</span></span></div>";
 }
 
-function historyChart() {
-  if (!dash) return '<p class="muted">Loading…</p>';
-  const months = [];
+let hist = null;
+const histOn = () => view === "archive" && !selected && !editing && !!$("#detail .histdash");
+
+/**
+ * Stacked bars by carrier. buckets: [{ label, long, n: {amazon, fedex, ...}, total }].
+ * Only the tallest bar and the last one get a number on top; the rest are in the tooltip/table.
+ */
+function stackedBars(buckets, ariaLabel, asTable) {
+  if (asTable) {
+    return '<table class="ctable"><tr><th></th>' + K_ORDER.map((k) => "<th>" + K_NAME[k] + "</th>").join("") + "<th>Total</th></tr>" +
+      buckets.map((b) => "<tr><td>" + esc(b.long) + "</td>" + K_ORDER.map((k) => "<td>" + b.n[k] + "</td>").join("") + "<td><b>" + b.total + "</b></td></tr>").join("") + "</table>";
+  }
+  const max = Math.max(1, ...buckets.map((b) => b.total)) * 1.12;
+  const peak = buckets.reduce((a, b) => (b.total > a.total ? b : a), buckets[0]);
+  const bars = buckets.map((b, i) => {
+    const segs = K_ORDER.filter((k) => b.n[k] > 0);
+    const tip = "<b>" + esc(b.long) + " · " + b.total + "</b><br>" + K_ORDER.filter((k) => b.n[k]).map((k) => '<i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + " " + b.n[k]).join("<br>");
+    const showLbl = b.total && (b === peak || i === buckets.length - 1);
+    return '<div class="bar" data-tip="' + esc(tip) + '" aria-label="' + esc(b.long + ": " + b.total + " packages") + '">' +
+      segs.map((k, j) => '<i class="' + (j === segs.length - 1 ? "top" : "") + '" style="height:' + (b.n[k] / max * 100).toFixed(2) + "%;background:var(--k-" + k + ')"></i>').join("") +
+      (showLbl ? '<span class="lbl" style="bottom:calc(' + (b.total / max * 100).toFixed(2) + '% + 4px)">' + b.total + "</span>" : "") + "</div>";
+  }).join("");
+  return '<div class="bars" role="img" aria-label="' + esc(ariaLabel) + '">' + bars + '</div><div class="months">' + buckets.map((b) => "<span>" + esc(b.label) + "</span>").join("") + "</div>";
+}
+
+function bucketize(rows, keys) {
+  const map = new Map(keys.map((k) => [k.key, { ...k, n: { amazon: 0, fedex: 0, ups: 0, usps: 0, other: 0 }, total: 0 }]));
+  for (const r of rows) {
+    const b = map.get(r.bucket); if (!b) continue;
+    const k = K_ORDER.includes(r.kind) ? r.kind : "other";
+    b.n[k] += r.n; b.total += r.n;
+  }
+  return [...map.values()];
+}
+const legendHtml = (sums) => '<div class="legend">' + K_ORDER.map((k) => '<span><i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + (sums ? " " + Number(sums[k] || 0).toLocaleString() : "") + "</span>").join("") + "</div>";
+
+/** History cards: summary tiles, packages per year, last 12 months, recently delivered, carriers all time. */
+function historyHtml() {
+  if (!hist) return '<p class="muted">Loading…</p>';
+  const t = hist.totals || {};
   const now = new Date();
+  // Years: from the first year with a real run of packages (stray early years still show in the table).
+  const years = [...new Set(hist.yearly.map((r) => r.bucket))].filter(Boolean).sort();
+  const firstBusy = years.find((y) => hist.yearly.filter((r) => r.bucket === y).reduce((a, r) => a + r.n, 0) >= 20) || years[0];
+  const yKeys = years.filter((y) => y >= firstBusy).map((y) => ({ key: y, label: "’" + y.slice(2), long: y === String(now.getFullYear()) ? y + " so far" : y }));
+  const yearly = bucketize(hist.yearly, yKeys);
+  const mKeys = [];
   for (let k = 11; k >= 0; k--) {
     const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
-    months.push({ key: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), d, n: { amazon: 0, fedex: 0, ups: 0, usps: 0, other: 0 }, total: 0 });
+    mKeys.push({ key: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), label: d.toLocaleDateString(undefined, { month: "narrow" }), long: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }) });
   }
-  for (const r of dash.monthly) {
-    const m = months.find((x) => x.key === r.month); if (!m) continue;
-    const k = K_ORDER.includes(r.carrier) ? r.carrier : "other";
-    m.n[k] += r.n; m.total += r.n;
-  }
-  const sums = Object.fromEntries(K_ORDER.map((k) => [k, months.reduce((a, m) => a + m.n[k], 0)]));
-  const legend = '<div class="legend">' + K_ORDER.map((k) => '<span><i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + " " + sums[k] + "</span>").join("") + "</div>";
-  const mlabel = (m, long) => m.d.toLocaleDateString(undefined, long ? { month: "long", year: "numeric" } : { month: "short" });
-  const t = dash.totals || {};
-  const since = t.since ? new Date(t.since).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "";
-  const busiest = dash.busiest ? new Date(dash.busiest.month + "-01T00:00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
-  const pace = t.last_year_to_date ? Math.round((t.this_year / t.last_year_to_date - 1) * 100) : null;
-  const hist = '<p class="hist"><b>' + Number(t.total || 0).toLocaleString() + "</b> packages since " + esc(since) +
-    " · <b>" + (t.this_year || 0) + "</b> this year" + (pace !== null ? " (" + (pace >= 0 ? "+" : "") + pace + "% vs. this time last year)" : "") +
-    (busiest ? " · busiest month " + esc(busiest) + " (" + dash.busiest.n + ")" : "") + "</p>";
+  const monthly = bucketize(hist.monthly, mKeys);
+  const kinds = Object.fromEntries(hist.kinds.map((r) => [K_ORDER.includes(r.kind) ? r.kind : "other", r.n]));
+  const monthSums = Object.fromEntries(K_ORDER.map((k) => [k, monthly.reduce((a, b) => a + b.n[k], 0)]));
 
-  if (chartTable) {
-    return '<div class="chart">' + legend + "<table><tr><th>Month</th>" + K_ORDER.map((k) => "<th>" + K_NAME[k] + "</th>").join("") + "<th>Total</th></tr>" +
-      months.map((m) => "<tr><td>" + esc(mlabel(m, true)) + "</td>" + K_ORDER.map((k) => "<td>" + m.n[k] + "</td>").join("") + "<td><b>" + m.total + "</b></td></tr>").join("") + "</table></div>" + hist;
-  }
-  const max = Math.max(1, ...months.map((m) => m.total)) * 1.12;
-  const peak = months.reduce((a, m) => (m.total > a.total ? m : a), months[0]);
-  const bars = months.map((m, i) => {
-    const segs = K_ORDER.filter((k) => m.n[k] > 0);
-    const tip = "<b>" + esc(mlabel(m, true)) + " · " + m.total + "</b><br>" + K_ORDER.filter((k) => m.n[k]).map((k) => '<i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + " " + m.n[k]).join("<br>");
-    // Only the busiest month and this month get a number on top.
-    const showLbl = m.total && (m === peak || i === months.length - 1);
-    return '<div class="bar" data-tip="' + esc(tip) + '" aria-label="' + esc(mlabel(m, true) + ": " + m.total + " packages") + '">' +
-      segs.map((k, j) => '<i class="' + (j === segs.length - 1 ? "top" : "") + '" style="height:' + (m.n[k] / max * 100).toFixed(2) + "%;background:var(--k-" + k + ')"></i>').join("") +
-      (showLbl ? '<span class="lbl" style="bottom:calc(' + (m.total / max * 100).toFixed(2) + '% + 4px)">' + m.total + "</span>" : "") + "</div>";
-  }).join("");
-  return '<div class="chart">' + legend + '<div class="bars" role="img" aria-label="Packages per month, last 12 months">' + bars + '</div><div class="months">' +
-    months.map((m) => "<span>" + esc(m.d.toLocaleDateString(undefined, { month: "narrow" })) + "</span>").join("") + "</div></div>" + hist;
+  const since = t.since ? new Date(t.since).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
+  const pace = t.last_year_to_date ? Math.round((t.this_year / t.last_year_to_date - 1) * 100) : null;
+  const busiest = hist.busiest ? new Date(hist.busiest.month + "-01T00:00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "–";
+  const tile = (ic, n, label, sub) => '<div class="tile">' + icon(ic) + "<div><b>" + n + "</b><span>" + esc(label) + (sub ? '<br><small class="muted">' + esc(sub) + "</small>" : "") + "</span></div></div>";
+
+  const totalAll = K_ORDER.reduce((a, k) => a + (kinds[k] || 0), 0) || 1;
+  const share = '<div class="share" role="img" aria-label="Packages by carrier, all time">' + K_ORDER.filter((k) => kinds[k]).map((k) =>
+    '<i data-tip="' + esc("<b>" + K_NAME[k] + "</b><br>" + Number(kinds[k]).toLocaleString() + " · " + Math.round(kinds[k] / totalAll * 100) + "%") + '" style="flex:' + kinds[k] + ";background:var(--k-" + k + ')"></i>').join("") + "</div>" +
+    '<ul class="sharelist">' + K_ORDER.filter((k) => kinds[k]).sort((a, b) => kinds[b] - kinds[a]).map((k) =>
+      '<li><i style="background:var(--k-' + k + ')"></i><span>' + K_NAME[k] + "</span><b>" + Number(kinds[k]).toLocaleString() + '</b><small class="muted">' + Math.round(kinds[k] / totalAll * 100) + "%</small></li>").join("") + "</ul>";
+
+  const recent = hist.recent.length ? '<ul class="feed">' + hist.recent.map((r) =>
+    '<li data-open="' + esc(r.id) + '"><span class="dot ' + esc(r.carrier || (/^amazon/i.test(r.merchant || "") ? "amazon" : "")) + '"></span><div class="what"><div>' + esc(r.title) + "</div><div><small>" +
+    esc(CARRIER_NAME[r.carrier] || r.merchant || "Other") + '</small></div></div><time title="' + esc(new Date(r.delivered_at).toLocaleString()) + '">' + esc(friendlyDay(r.delivered_at)) + "</time></li>").join("") + "</ul>"
+    : '<p class="muted">Nothing delivered yet.</p>';
+
+  const tableBtn = '<span class="sp"></span><button data-table>' + (chartTable ? "Show charts" : "Show tables") + "</button>";
+  return '<div class="tiles">' +
+      tile("calendar", Number(t.this_year || 0).toLocaleString(), "This year", pace !== null ? (pace >= 0 ? "+" : "") + pace + "% vs. this time last year" : "") +
+      tile("history", Number(t.last_year || 0).toLocaleString(), "Last year") +
+      tile("box", Number(t.total || 0).toLocaleString(), "All time", since ? "since " + since : "") +
+      tile("chart", busiest, "Busiest month", hist.busiest ? hist.busiest.n + " packages" : "") + "</div>" +
+    '<div class="cards two"><div class="card"><h3>Packages per year' + tableBtn + "</h3>" + legendHtml() + '<div class="chart">' + stackedBars(yearly, "Packages per year", chartTable) + "</div></div>" +
+    '<div class="card"><h3>Last 12 months</h3>' + legendHtml(monthSums) + '<div class="chart">' + stackedBars(monthly, "Packages per month, last 12 months", chartTable) + "</div></div>" +
+    '<div class="card"><h3>Recently delivered</h3>' + recent + "</div>" +
+    '<div class="card"><h3>By carrier, all time</h3>' + share + "</div></div>";
+}
+
+/** Archive screen with nothing selected (desktop): history. */
+function renderHistory() {
+  const box = $("#detail .histdash"); if (!box) return;
+  box.innerHTML = '<div class="date">Archive</div><h2 class="big">History</h2>' +
+    '<p class="lede">' + (hist ? Number(hist.totals.total || 0).toLocaleString() + " packages tracked. Search the list to find one." : "") + "</p>" + historyHtml();
+  wireHistory(box);
+}
+function wireHistory(box) {
+  box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => showDetail(el.dataset.open));
+  box.querySelectorAll("[data-table]").forEach((tb) => tb.onclick = () => { chartTable = !chartTable; view === "stats" ? renderDashboard() : renderHistory(); });
+  wireTips(box);
+}
+async function refreshHistory() {
+  try { hist = await api("/api/history"); } catch { return; }
+  if (histOn()) renderHistory();
+  if (view === "stats" && $("#detail .dash")) renderDashboard();
 }
 
 function wireTips(root) {
@@ -880,9 +1002,9 @@ seg($("#view"), (v) => {
   view = v; selected = null; editing = false; $("#detail").className = "";
   if (history.state && history.state.pane === "detail") history.replaceState(null, "");
   if (v === "emails") { setPane("tab"); showEmails(); }
-  else if (v === "stats") { setPane("tab"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); }
+  else if (v === "stats") { setPane("tab"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); refreshHistory(); }
   else if (v === "list") { setPane("list"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); }
-  else { setPane("list"); $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); }
+  else { setPane("list"); $("#detail").innerHTML = '<div class="histdash"></div>'; renderHistory(); load(); refreshHistory(); }
   scrollTo(0, 0);
 });
 $("#addBtn").onclick = showAdd;
@@ -895,6 +1017,9 @@ mq.addEventListener("change", () => {
   if (!isPhone() && view === "list" && !selected && !editing && !$("#detail .dash")) showDashboard();
 });
 setPane("list");
+// The archive search sticks just under the header, whatever height the header ends up.
+const setHdr = () => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px");
+setHdr(); new ResizeObserver(setHdr).observe($("header"));
 // The title goes back to the dashboard; so does Escape when a package (not a form) is open.
 $("header h1").style.cursor = "pointer";
 $("header h1").onclick = () => { if (view !== "list") $('#view [data-v="list"]').click(); else showDashboard(); };

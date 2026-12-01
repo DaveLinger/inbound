@@ -62,7 +62,7 @@ const now = () => new Date().toISOString();
 export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
   // started_at: the first real carrier scan (not just "label created"), for the progress fill.
   const sql = opts.archived
-    ? "SELECT * FROM shipments WHERE archived_at IS NOT NULL ORDER BY COALESCE(delivered_at, archived_at) DESC"
+    ? "SELECT * FROM shipments WHERE archived_at IS NOT NULL ORDER BY julianday(COALESCE(delivered_at, archived_at)) DESC"
     : `SELECT s.*, (SELECT MIN(e.timestamp) FROM events e
                      WHERE e.shipment_id = s.id AND e.status NOT IN ('label_created', 'unknown')) AS started_at
        FROM shipments s WHERE s.archived_at IS NULL
@@ -72,38 +72,54 @@ export async function listShipments(db: D1Database, opts: { archived?: boolean }
   return results;
 }
 
-/** Numbers for the dashboard: recent tracking activity and history from the whole table. */
+/** The Packages dashboard's activity feed: latest tracking events on active packages. */
 export async function dashboardStats(db: D1Database) {
-  const [recent, monthly, totals, busiest] = await db.batch([
-    db.prepare(
+  const { results } = await db
+    .prepare(
       `SELECT e.timestamp, e.status, e.description, e.location, s.id AS shipment_id, s.title, s.carrier, s.direction
          FROM events e JOIN shipments s ON s.id = e.shipment_id
         WHERE s.archived_at IS NULL ORDER BY julianday(e.timestamp) DESC LIMIT 7`,
-    ),
-    // Last 12 months including this one, by carrier. Amazon orders with no carrier number get
-    // their own series instead of landing in Other. A package counts in the month it was
-    // delivered, or the month it was added if it hasn't been.
+    )
+    .all();
+  return { recent: results };
+}
+
+/** Which bucket a package counts under in charts: its carrier, Amazon (no carrier number), or other. */
+const KIND = "CASE WHEN carrier IS NOT NULL THEN carrier WHEN merchant LIKE 'Amazon%' THEN 'amazon' ELSE 'other' END";
+/** When a package counts: the day it was delivered, or the day it was added if it never was. */
+const WHEN = "COALESCE(delivered_at, created_at)";
+
+/** History for the Archive screen (and the phone's Stats tab), from the whole table. */
+export async function historyStats(db: D1Database) {
+  const [yearly, monthly, totals, busiest, recent, kinds] = await db.batch([
+    db.prepare(`SELECT strftime('%Y', ${WHEN}) AS bucket, ${KIND} AS kind, COUNT(*) AS n FROM shipments GROUP BY 1, 2`),
     db.prepare(
-      `SELECT strftime('%Y-%m', COALESCE(delivered_at, created_at)) AS month,
-              CASE WHEN carrier IS NOT NULL THEN carrier WHEN merchant LIKE 'Amazon%' THEN 'amazon' ELSE 'other' END AS carrier,
-              COUNT(*) AS n
-         FROM shipments WHERE COALESCE(delivered_at, created_at) >= date('now', 'start of month', '-11 months')
-        GROUP BY 1, 2`,
+      `SELECT strftime('%Y-%m', ${WHEN}) AS bucket, ${KIND} AS kind, COUNT(*) AS n
+         FROM shipments WHERE julianday(${WHEN}) >= julianday('now', 'start of month', '-11 months') GROUP BY 1, 2`,
     ),
     db.prepare(
       `SELECT COUNT(*) AS total, MIN(created_at) AS since,
-              SUM(strftime('%Y', COALESCE(delivered_at, created_at)) = strftime('%Y', 'now')) AS this_year,
-              SUM(strftime('%Y', COALESCE(delivered_at, created_at)) = strftime('%Y', 'now', '-1 year')) AS last_year,
-              SUM(strftime('%Y', COALESCE(delivered_at, created_at)) = strftime('%Y', 'now', '-1 year')
-                  AND strftime('%m-%d', COALESCE(delivered_at, created_at)) <= strftime('%m-%d', 'now')) AS last_year_to_date
+              SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now')) AS this_year,
+              SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now', '-1 year')) AS last_year,
+              SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now', '-1 year')
+                  AND strftime('%m-%d', ${WHEN}) <= strftime('%m-%d', 'now')) AS last_year_to_date
          FROM shipments`,
     ),
+    db.prepare(`SELECT strftime('%Y-%m', ${WHEN}) AS month, COUNT(*) AS n FROM shipments GROUP BY 1 ORDER BY 2 DESC LIMIT 1`),
     db.prepare(
-      `SELECT strftime('%Y-%m', COALESCE(delivered_at, created_at)) AS month, COUNT(*) AS n
-         FROM shipments GROUP BY 1 ORDER BY 2 DESC LIMIT 1`,
+      `SELECT id, title, carrier, merchant, direction, delivered_at FROM shipments
+        WHERE delivered_at IS NOT NULL ORDER BY julianday(delivered_at) DESC LIMIT 8`,
     ),
+    db.prepare(`SELECT ${KIND} AS kind, COUNT(*) AS n FROM shipments GROUP BY 1`),
   ]);
-  return { recent: recent!.results, monthly: monthly!.results, totals: totals!.results[0], busiest: busiest!.results[0] ?? null };
+  return {
+    yearly: yearly!.results,
+    monthly: monthly!.results,
+    totals: totals!.results[0],
+    busiest: busiest!.results[0] ?? null,
+    recent: recent!.results,
+    kinds: kinds!.results,
+  };
 }
 
 export async function getShipment(db: D1Database, id: string): Promise<Shipment | null> {
