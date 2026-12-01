@@ -2,6 +2,7 @@
 // 17TRACK only for numbers we can't track directly (its free quota is small).
 import { CarrierError, createAdapter, type CarrierEnv, type CarrierId, type ShipmentStatus } from "../carriers/index.ts";
 import {
+  CARRIER_NOT_REGISTRABLE,
   DAILY_LIMIT,
   QUOTA_EXHAUSTED,
   SeventeenTrackError,
@@ -25,9 +26,12 @@ export interface PollOutcome {
   error?: string;
 }
 
-/** Worth a 17TRACK credit: still moving and recent. */
+/**
+ * Worth a 17TRACK credit: still moving and recent. Not USPS: since its 2026 tracking
+ * access controls, 17TRACK rejects USPS registrations ("policy restrictions of the carrier").
+ */
 function worthFallback(s: Shipment): boolean {
-  if (s.status === "delivered") return false;
+  if (s.status === "delivered" || s.carrier === "usps") return false;
   return Date.now() - Date.parse(s.created_at) < 30 * 24 * HOUR;
 }
 
@@ -54,7 +58,7 @@ async function viaSeventeen(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
-    const retry = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT ? 24 * HOUR : 2 * HOUR;
+    const retry = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE ? 24 * HOUR : 2 * HOUR;
     await recordPollError(db, s.id, `${why}; ${msg}`, at(retry));
     return { ...base, ok: false, error: msg };
   }

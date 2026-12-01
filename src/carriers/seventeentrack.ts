@@ -20,6 +20,8 @@ const PUBLIC_URL: Record<CarrierId, (n: string) => string> = {
 export const ALREADY_REGISTERED = -18019901;
 export const QUOTA_EXHAUSTED = -18019908;
 export const DAILY_LIMIT = -18019907;
+/** Carrier refuses registrations for now (USPS since its 2026 access controls). */
+export const CARRIER_NOT_REGISTRABLE = -18019911;
 
 export class SeventeenTrackError extends Error {
   readonly code: number | undefined;
@@ -119,7 +121,9 @@ export class SeventeenTrack {
   private readonly key: string;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(key: string, fetchImpl: typeof fetch = fetch) {
+  // Workers throw "Illegal invocation" if the global fetch is called as a method
+  // of another object, so the default wraps it instead of storing it directly.
+  constructor(key: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {
     this.key = key;
     this.fetchImpl = fetchImpl;
   }

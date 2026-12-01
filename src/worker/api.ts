@@ -13,7 +13,7 @@ import {
   updateShipment,
   type EditableField,
 } from "./db.ts";
-import { seventeenTrackFrom } from "../carriers/seventeentrack.ts";
+import { SeventeenTrackError, seventeenTrackFrom } from "../carriers/seventeentrack.ts";
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { pollDue, pollOne } from "./poll.ts";
@@ -119,7 +119,12 @@ app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 app.get("/api/17track/quota", async (c) => {
   const agg = seventeenTrackFrom(c.env);
   if (!agg) return c.json({ error: "SEVENTEEN_TRACK_KEY is not configured" }, 503);
-  return c.json(await agg.quota());
+  try {
+    return c.json(await agg.quota());
+  } catch (err) {
+    const code = err instanceof SeventeenTrackError ? err.code : undefined;
+    return c.json({ error: err instanceof Error ? err.message : String(err), code }, 502);
+  }
 });
 
 /** Replays a raw .eml (RFC 822) through the ingest pipeline, skipping the sender check. */
