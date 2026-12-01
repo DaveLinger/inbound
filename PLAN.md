@@ -104,7 +104,7 @@ We can borrow request/response shapes from UPS's official MCP repo without runni
 | **1. Carrier adapters** | One `CarrierAdapter` interface (`detect`, `track → normalized events`) plus a CLI to test each | Normalized output for UPS, FedEx and USPS fixtures; recorded responses in tests |
 | **2. Backend core** | DB, REST API, poller with adaptive cadence (2h in transit → 20m out for delivery → stop on delivered), Docker image, TrueNAS app + tunnel | `docker compose up` on TrueNAS; packages poll on their own |
 | **3. Email ingest** | Cloudflare Email Worker → `/ingest/email`; regex parsers for common senders (Amazon, Shopify, UPS/FedEx notifications) + Claude Haiku fallback | Forward 20 real past emails; ≥90% produce a correct item |
-| **4. Apps** | SwiftUI multiplatform app with list/detail/add/edit, APNs registration | Daily-driver on Mac + iPhone; Deliveries retired |
+| **4. Apps** | SwiftUI multiplatform app with list/detail/add/edit, APNs registration, Amazon order tracking from a hidden in-app browser (§7) | Daily-driver on Mac + iPhone; Deliveries retired |
 | **5. Extras** | MCP endpoint, widget, Live Activity, FedEx webhooks, digest | Ask Claude "what's arriving today" and get a right answer |
 
 A quick test with **one CLI script that tracks one UPS and one FedEx number** settles the riskiest unknown (whether the carriers grant personal API access) before we build anything else.
@@ -116,7 +116,7 @@ A quick test with **one CLI script that tracks one UPS and one FedEx number** se
 - **UPS developer app on hold (2026-12-01):** the "Inbound" app showed every subscription Approved, but also a "non-technical issue" banner, and it never appeared in My Apps. The resolve link leads to UPS Contact Us, which failed with error UPS: 0002. **Fallback:** UPS My Choice (free) emails status and ETA changes for every UPS package addressed to Dave. Forward those emails to track.linger.dev and parse them as an event source. That is worth building regardless of API access, as a second source of ETAs.
 - **USPS tracking is restricted (found 2026-12-01):** on real numbers, `/tracking/v3r2` returns 403: "The requested MID is not authorized for access to /tracking. USPS implemented Tracking API Access Controls 4/1/2026." Tracking packages USPS didn't ship under your own Mailer ID needs an approved USPS agreement. To apply, submit an inquiry at emailus.usps.com/s/usps-APIs or call the API Access Control Helpdesk at 1-877-672-0007 (option 6, then 2). **Fallback:** USPS Informed Delivery (free) emails status updates for packages addressed to you. Forward them to track.linger.dev, the same pattern as UPS My Choice.
 
-- **Amazon Logistics** packages: no API. Use the email ETA plus "View Online" only.
+- **Amazon tracking: decided 2026-12-01, client-side only.** See *Amazon tracking from the apps* below.
 - **Home-hosted uptime:** mitigated by the Worker queue and an idempotent poller.
 - **Decisions (2026-12-01):**
   1. Backend: **TypeScript + Hono**. The same code runs on Cloudflare Workers (D1 database, Cron Triggers) or as a Node container on TrueNAS. Data access goes through a small repository layer so D1 and SQLite can be swapped.
@@ -125,6 +125,26 @@ A quick test with **one CLI script that tracks one UPS and one FedEx number** se
   4. **No import.** Dave will provide one real tracking number per carrier for Phase 0/1 testing.
 
 - **Aggregator fallback (built 2026-12-01, needs a 17TRACK key):** for numbers no direct adapter can track (UPS while its app is on hold, USPS numbers blocked by the MID rule, DHL, OnTrac, LaserShip, international), fall back to an aggregator such as 17TRACK's official API, which covers thousands of carriers and pushes updates by webhook. It would be a single `aggregator` adapter in `src/carriers/`. The poller calls it only after the direct carrier returns 401/403/404, or when detection finds no carrier, so the free or cheap quota goes to the hard cases. Before building: check the quota, pricing and terms (registration-based plans, auto-detect accuracy, whether personal use is allowed), and that the data source is the API, not scraping the consumer site.
+
+### Amazon tracking from the apps
+
+Amazon has no tracking API, and orders it delivers itself have no carrier number. Deliveries handles this by having you sign in to Amazon inside the app, then reading your order pages from the device. Junecloud says passwords you enter "are not sent to our servers." Inbound does the same.
+
+**Rule:** the Worker and the web UI never hold Amazon cookies and never fetch amazon.com. Only the native apps do, on your own device and network.
+
+- **Sign-in:** a sheet with a visible `WKWebView` on amazon.com. You type the password and any two-step code yourself and tick "Keep me signed in." The app never sees or stores the password. Cookies live in the app's own persistent `WKWebsiteDataStore` on the device, never in iCloud or the API.
+- **What gets refreshed:** active (not archived, not delivered) Inbound packages that are Amazon orders with no carrier number. The list comes from the API.
+- **When:** on launch and when the app comes to the front. On the Mac, also every 30–60 minutes while it's running. On iOS, a best-effort `BGAppRefreshTask` (iOS decides how often). No refresh when nothing qualifies.
+- **How:** a hidden, offscreen `WKWebView` that shares the sign-in's data store loads each order's "Track package" page, one at a time, a few seconds apart, with a small cap per run. Injected JavaScript reads the status line ("Arriving Monday", "Out for delivery", "Delivered today"), the ETA and delivery window, the tracking events, the real item name, and the carrier and tracking number if Amazon handed the package to UPS, USPS or FedEx.
+- **Upload:** `POST /api/shipments/:id/client-update` with the parsed fields only, never page HTML or cookies. The server merges it like an email update, with event source `amazon`. If the update carries a carrier number, the normal carrier poller takes over from there. A real item name replaces Amazon's category title ("Electrical Accessories") unless you've renamed the package.
+- **Server prep:** keep the "Track package" URL from Amazon emails (it has the `shipmentId` the order number lacks) as the package's `carrier_url`, so the app knows exactly which page to load.
+- **Signed out:** a redirect to `/ap/signin` stops the run, marks Amazon as "sign-in needed" (shown in the app and on the web dashboard), and asks you to sign in again. Expect this every few weeks, as with Deliveries.
+- **Bot check or CAPTCHA:** stop and ask you to open the sign-in sheet. The app never tries to solve or get around one.
+- **Page changes:** all selectors live in one extractor file, tested against saved sample pages. If a page can't be read, the package keeps its email data and shows "Couldn't read Amazon's page." It never guesses.
+- **Volume and terms:** Amazon's Conditions of Use forbid automated access in general. This is personal use of your own account, at roughly the rate you'd check by hand, which is what Deliveries does. The realistic risk is Amazon asking you to sign in or pass a check more often, so keep request volume low.
+- **Without the apps:** Amazon emails still supply status and ETA, as they do now.
+
+**Order of work:** the Mac app can run on your own Mac without the $99 Apple Developer account ("Sign to Run Locally" in Xcode), so the Amazon scraper could be built and proven there first. iOS on a real phone without the paid account needs re-signing every 7 days, and APNs needs the paid account either way.
 
 ### Forwarding-domain notes
 
