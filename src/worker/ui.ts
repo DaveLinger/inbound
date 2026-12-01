@@ -44,7 +44,9 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .days { text-align: center; }
 .days b { display: block; font-size: 28px; font-weight: 300; line-height: 1; }
 .days small { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
-.row .t { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Grid children default to min-width:auto and won't shrink below their text; 0 lets long titles wrap. */
+.row > div { min-width: 0; }
+.row .t { font-weight: 650; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .row .s { font-size: 13px; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 1px; }
 #detail { padding: 20px 24px; }
@@ -126,7 +128,7 @@ function renderList() {
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d <= 0 ? "<b>" + (d === 0 ? "0" : "!") + "</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '">' +
       '<div class="days">' + badge + '</div><div>' +
-      '<div class="t">' + esc(s.title) + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
+      '<div class="t" title="' + esc(s.title) + '">' + esc(s.title) + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
       '<div class="s">' + esc(s.last_location || s.status_text || "No additional information") + "</div>" +
       "</div></div>";
