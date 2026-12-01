@@ -16,4 +16,6 @@ export interface Env {
   USPS_CLIENT_SECRET?: string;
   /** 17TRACK API key: fallback tracking when a carrier API is unavailable. */
   SEVENTEEN_TRACK_KEY?: string;
+  /** Days after delivery before a package moves to the Archive (default 3; 0 turns it off). */
+  AUTO_ARCHIVE_DAYS?: string;
 }

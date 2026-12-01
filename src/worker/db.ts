@@ -326,6 +326,21 @@ export async function recordPollError(db: D1Database, id: string, error: string,
     .run();
 }
 
+/** Moves packages delivered more than `days` ago to the Archive. Returns how many moved. */
+export async function autoArchiveDelivered(db: D1Database, days: number): Promise<number> {
+  const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
+  const ts = now();
+  const res = await db
+    .prepare(
+      `UPDATE shipments SET archived_at = ?, next_poll_at = NULL, updated_at = ?
+       WHERE archived_at IS NULL AND status = 'delivered'
+         AND COALESCE(delivered_at, last_event_at, updated_at) < ?`,
+    )
+    .bind(ts, ts, cutoff)
+    .run();
+  return res.meta.changes ?? 0;
+}
+
 export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment[]> {
   const { results } = await db
     .prepare(

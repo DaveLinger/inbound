@@ -67,6 +67,10 @@ curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<worker-url>/api/ing
 
 Leave off `?dry_run=1` to save the result for real. Locally, `npm run parse -- message.eml` runs the same parser, and `node src/cli/peek-email.ts message.eml "regex"` shows the text the parser sees.
 
+## Archiving
+
+**Mark delivered** archives a package right away. Packages the carrier reports delivered move to the Archive on their own 3 days after delivery (checked every 15 minutes). To change the delay, set `AUTO_ARCHIVE_DAYS` under `vars` in `wrangler.jsonc` (`"0"` turns it off) and redeploy.
+
 ## Importing history from Deliveries
 
 In Deliveries, export your packages (a `.deliveries` file), then in Inbound click **+ Add → Import from Deliveries**. The page uploads it in batches of about 40 (a 1,600-package export is ~40 small requests), which keeps each request inside Workers' free-plan limits; `POST /api/import` accepts any slice of the export's JSON array.
