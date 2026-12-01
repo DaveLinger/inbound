@@ -176,23 +176,22 @@ async function load() {
 
 /**
  * How far along a package is, 0–100, or null when there's no ETA to measure against.
- * Undelivered packages never pass 90%: in transit fills up to 85%, out for delivery is 90%,
- * and a late package stays where it is until it's actually delivered.
+ * Starts at the first carrier scan, or when the package arrived in Inbound (the shipping email,
+ * or when you added it). Undelivered packages never pass 90%: in transit fills up to 85%, and
+ * due today, out for delivery, or late is 90%. Only delivered is 100%.
  */
 function progress(s, startedAt) {
   if (s.status === "delivered") return { pct: 100, transit: 1 };
   if (s.status === "out_for_delivery") return { pct: 90, transit: 1 };
   if (!s.eta_date || s.status === "label_created" || s.status === "exception") return null;
+  // Due today (or overdue): carriers don't always say "out for delivery", and manual dates never do.
+  if (daysUntil(s.eta_date) <= 0) return { pct: 90, transit: 1 };
   const endClock = (String(s.eta_window || "").split(/[–-]/)[1] || "").trim();
   const end = new Date(s.eta_date + "T" + (/^[0-9]{1,2}:[0-9]{2}$/.test(endClock) ? endClock.padStart(5, "0") : "23:59") + ":00").getTime();
-  // Start = the first carrier scan. Without one, a shipping email's arrival is close enough, but a
-  // package typed in by hand was usually already on its way: assume a typical 5-day trip instead
-  // of "it shipped the moment you added it".
-  const created = Date.parse(s.created_at);
-  const start = startedAt ? Date.parse(startedAt) : s.created_via === "app" ? Math.min(created, end - 5 * 86400000) : created;
+  const start = Date.parse(startedAt || s.created_at);
   if (!(end > start)) return null;
   const transit = Math.min(1, Math.max(0, (Date.now() - start) / (end - start)));
-  return { pct: Math.round(transit * 85), transit, estimated: !startedAt };
+  return { pct: Math.round(transit * 85), transit };
 }
 
 function renderList() {
@@ -202,7 +201,7 @@ function renderList() {
     const d = daysUntil(s.eta_date);
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     const pr = s.status === "delivered" ? null : progress(s, s.started_at);
-    return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '"' + (pr && pr.pct > 0 ? ' style="--p:' + pr.pct + '%" title="' + (pr.estimated ? "About " : "") + pr.pct + '% of the way' + (pr.estimated ? " (no carrier scans yet, so the ship date is estimated)" : "") + '"' : "") + ">" +
+    return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '"' + (pr && pr.pct > 0 ? ' style="--p:' + pr.pct + '%" title="' + pr.pct + '% of the way"' : "") + ">" +
       '<div class="days">' + badge + '</div><div>' +
       '<div class="t"><span class="tt" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
