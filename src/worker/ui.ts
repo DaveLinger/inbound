@@ -98,6 +98,18 @@ dl.facts dd { margin: 0; min-width: 0; }
 .events .when { font-size: 13px; }
 .err { color: var(--warn); }
 form.add { display: grid; gap: 8px; max-width: 420px; }
+form.edit { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; max-width: 560px; margin-top: 18px; }
+form.edit label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+form.edit label.wide { grid-column: 1 / -1; }
+form.edit input, form.edit select { padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 15px; font-weight: 400; }
+form.edit input:focus, form.edit select:focus { outline: 2px solid var(--c); outline-offset: -1px; border-color: transparent; }
+form.edit .buttons { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+form.edit .buttons .spacer { flex: 1; }
+form.edit button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 9px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+form.edit button.save { background: var(--c); color: var(--bg); border-color: transparent; font-weight: 600; }
+form.edit button.danger { color: var(--warn); }
+form.edit button.danger.armed { background: var(--warn); color: var(--bg); border-color: transparent; }
+@media (max-width: 560px) { form.edit { grid-template-columns: 1fr; } }
 form.add input, form.add select { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -125,7 +137,7 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-let shipments = [], selected = null, dir = "all", view = "list";
+let shipments = [], selected = null, dir = "all", view = "list", editing = false;
 
 async function api(path, opts = {}) {
   // location.origin never carries user:pass, which fetch() rejects in relative URLs.
@@ -155,7 +167,7 @@ function statusLine(s) {
 async function load() {
   shipments = await api("/api/shipments" + (view === "archive" ? "?archived=1" : ""));
   renderList();
-  if (selected) showDetail(selected);
+  if (selected && !editing) showDetail(selected);
 }
 
 function renderList() {
@@ -163,7 +175,7 @@ function renderList() {
   if (!rows.length) { $("#list").innerHTML = view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
   $("#list").innerHTML = rows.map((s) => {
     const d = daysUntil(s.eta_date);
-    const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d <= 0 ? "<b>" + (d === 0 ? "0" : "!") + "</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
+    const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '">' +
       '<div class="days">' + badge + '</div><div>' +
       '<div class="t"><span class="tt" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
@@ -223,9 +235,10 @@ function ago(iso) {
 /** "CITY OF INDUSTRY, CA, US" → "City of Industry, CA" */
 function place(loc) {
   if (!loc) return "";
-  const parts = loc.split(",").map((x) => x.trim()).filter(Boolean);
+  const parts = loc.split(",").map((x) => x.trim().replace(/ (US|USA)$/, "")).filter(Boolean);
   if (parts.length > 1 && /^(US|USA)$/i.test(parts[parts.length - 1])) parts.pop();
-  return parts.map((p) => p.length <= 3 ? p.toUpperCase() : p === p.toUpperCase()
+  // "WV", "WV 26554" and "CA 91739-1234" stay as they are.
+  return parts.map((p) => p.length <= 3 || /^[A-Za-z]{2}( [0-9-]+)?$/.test(p) ? p.toUpperCase() : p === p.toUpperCase()
     ? p.toLowerCase().split(" ").map((w, i) => i && ["of", "the", "and", "de"].includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
     : p).join(", ");
 }
@@ -253,6 +266,7 @@ const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery:
 
 async function showDetail(id) {
   selected = id;
+  editing = false;
   renderList();
   const s = await api("/api/shipments/" + id);
   const [ic, head, sub] = hero(s);
@@ -311,20 +325,68 @@ async function act(s, a) {
     if (a === "delivered") await api("/api/shipments/" + s.id + "/delivered", { method: "POST" });
     if (a === "refresh") await api("/api/shipments/" + s.id + "/refresh", { method: "POST" });
     if (a === "archive") { await api("/api/shipments/" + s.id + "/archive", { method: "POST" }); selected = null; $("#detail").innerHTML = '<p class="muted">Archived.</p>'; }
-    if (a === "edit") {
-      const title = prompt("Name", s.title); if (title === null) return;
-      const eta = prompt("Expected delivery (YYYY-MM-DD, blank to clear)", s.eta_date || ""); if (eta === null) return;
-      const direction = prompt("Direction (inbound/outbound)", s.direction); if (direction === null) return;
-      const patch = { title, direction, needs_review: 0 };
-      if ((eta || null) !== (s.eta_date || null)) patch.eta_date = eta || null;
-      await api("/api/shipments/" + s.id, { method: "PATCH", body: JSON.stringify(patch) });
-    }
-  } catch (e) { alert(e.message); }
+    if (a === "edit") return showEdit(s);
+  } catch (e) {
+    const box = $("#detail .actions");
+    if (box) box.insertAdjacentHTML("afterend", '<p class="err small">' + esc(e.message) + "</p>");
+    return;
+  }
   await load();
 }
 
+const CATEGORIES = ["return", "sale", "gift", "warranty", "personal", "other"];
+const opt = (v, label, cur) => '<option value="' + esc(v) + '"' + (v === (cur ?? "") ? " selected" : "") + ">" + esc(label) + "</option>";
+
+function showEdit(s) {
+  editing = true;
+  const d = $("#detail");
+  d.innerHTML =
+    "<h2>Edit package</h2>" +
+    '<form class="edit" id="editForm" autocomplete="off">' +
+      '<label class="wide">Name<input name="title" required value="' + esc(s.title) + '"></label>' +
+      '<label>Direction<select name="direction">' + opt("inbound", "Coming to me", s.direction) + opt("outbound", "Sent by me", s.direction) + "</select></label>" +
+      '<label>Category<select name="category">' + opt("", "None", s.category) + CATEGORIES.map((c) => opt(c, c.charAt(0).toUpperCase() + c.slice(1), s.category)).join("") + "</select></label>" +
+      '<label>' + (s.direction === "outbound" ? "Recipient" : "Store or sender") + '<input name="merchant" value="' + esc(s.merchant || "") + '"></label>' +
+      '<label>Expected delivery<input type="date" name="eta_date" value="' + esc(s.eta_date || "") + '"></label>' +
+      '<label>Carrier<select name="carrier">' + opt("", "Unknown", s.carrier) + opt("ups", "UPS", s.carrier) + opt("fedex", "FedEx", s.carrier) + opt("usps", "USPS", s.carrier) + "</select></label>" +
+      '<label>Tracking number<input name="tracking_number" class="mono" value="' + esc(s.tracking_number || "") + '"></label>' +
+      '<div class="buttons">' +
+        '<button type="submit" class="save">' + icon("check") + "Save</button>" +
+        '<button type="button" data-cancel>Cancel</button>' +
+        '<span class="spacer"></span>' +
+        '<button type="button" class="danger" data-delete>Delete</button>' +
+      "</div>" +
+      '<p class="err small" id="editErr" style="grid-column: 1 / -1; margin: 0"></p>' +
+    "</form>";
+  const f = $("#editForm");
+  f.elements.title.focus(); f.elements.title.select();
+  // The recipient/sender label follows the direction choice.
+  f.elements.direction.onchange = () => { f.elements.merchant.parentElement.firstChild.textContent = f.elements.direction.value === "outbound" ? "Recipient" : "Store or sender"; };
+  const cancel = () => showDetail(s.id);
+  f.querySelector("[data-cancel]").onclick = cancel;
+  f.onkeydown = (e) => { if (e.key === "Escape") cancel(); };
+  const del = f.querySelector("[data-delete]");
+  del.onclick = async () => {
+    if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "Delete for good?"; return; }
+    try { await api("/api/shipments/" + s.id, { method: "DELETE" }); editing = false; selected = null; d.className = ""; d.innerHTML = '<p class="muted">Deleted.</p>'; await load(); }
+    catch (err) { $("#editErr").textContent = err.message; }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const patch = { needs_review: 0 };
+    const set = (k, val) => { if ((val || null) !== (s[k] || null)) patch[k] = val || null; };
+    set("title", v.title.trim()); set("direction", v.direction); set("category", v.category); set("merchant", v.merchant.trim());
+    set("eta_date", v.eta_date); set("carrier", v.carrier); set("tracking_number", v.tracking_number.trim());
+    // A new number or carrier gets looked up on the next poll.
+    if ("tracking_number" in patch || "carrier" in patch) patch.next_poll_at = patch.tracking_number === null ? null : new Date().toISOString();
+    try { await api("/api/shipments/" + s.id, { method: "PATCH", body: JSON.stringify(patch) }); editing = false; await load(); showDetail(s.id); }
+    catch (err) { $("#editErr").textContent = err.message; }
+  };
+}
+
 function showAdd() {
-  selected = null; renderList(); $("#detail").className = "";
+  editing = false; selected = null; renderList(); $("#detail").className = "";
   $("#detail").innerHTML = "<h2>Add a package</h2>" +
     '<form class="add" id="addForm">' +
     '<input name="tracking_number" placeholder="Tracking number" autocomplete="off">' +
@@ -391,7 +453,7 @@ async function showEmails() {
 
 function seg(el, cb) { el.querySelectorAll("button").forEach((b) => b.onclick = () => { el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cb(b.dataset.v); }); }
 seg($("#dir"), (v) => { dir = v; renderList(); });
-seg($("#view"), (v) => { view = v; selected = null; $("#detail").className = ""; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
+seg($("#view"), (v) => { view = v; selected = null; editing = false; $("#detail").className = ""; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
 $("#addBtn").onclick = showAdd;
 $("#list").onclick = (e) => { const r = e.target.closest(".row"); if (r) showDetail(r.dataset.id); };
 load().catch((e) => { $("#list").innerHTML = '<p class="empty err">' + esc(e.message) + "</p>"; });
