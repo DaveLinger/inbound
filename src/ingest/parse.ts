@@ -427,7 +427,9 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   const merchant = merchantFrom(email);
   const title = titleFromSubject(email.subject) ?? merchant;
   const orderNumber = orderNumberFrom(`${email.subject}\n${body}`);
-  const trackUrl = /amazon\.com$/i.test(from) ? amazonTrackUrl(`${body}\n${email.html ?? ""}`) : undefined;
+  // Amazon's own mail, or one you forwarded by hand ("From: Amazon.com <shipment-tracking@amazon.com>" in the body).
+  const fromAmazon = /amazon\.com$/i.test(from) || /^\s*From:[^\n]*@(?:[\w-]+\.)*amazon\.com\b/im.test(body);
+  const trackUrl = fromAmazon ? amazonTrackUrl(`${body}\n${email.html ?? ""}`) : undefined;
   const withUrl = (list: ParsedShipment[]) => (trackUrl ? list.map((x) => ({ ...x, trackUrl })) : list);
   return {
     kind: "merchant",

@@ -105,7 +105,7 @@ We can borrow request/response shapes from UPS's official MCP repo without runni
 | **2. Backend core** | DB, REST API, poller with adaptive cadence (2h in transit → 20m out for delivery → stop on delivered), Docker image, TrueNAS app + tunnel | `docker compose up` on TrueNAS; packages poll on their own |
 | **3. Email ingest** | Cloudflare Email Worker → `/ingest/email`; regex parsers for common senders (Amazon, Shopify, UPS/FedEx notifications) + Claude Haiku fallback | Forward 20 real past emails; ≥90% produce a correct item |
 | **4. Apps** | SwiftUI multiplatform app with list/detail/add/edit, APNs registration, Amazon order tracking from a hidden in-app browser (§7) | Daily-driver on Mac + iPhone; Deliveries retired |
-| **5. Extras** | MCP endpoint, widget, Live Activity, FedEx webhooks, digest | Ask Claude "what's arriving today" and get a right answer |
+| **5. Extras** | MCP endpoint, widget, Live Activity, digest (FedEx webhooks ruled out 2026-12-01: paid "Advanced" tier for 9-digit enterprise accounts, enabled by FedEx; polling stays) | Ask Claude "what's arriving today" and get a right answer |
 
 A quick test with **one CLI script that tracks one UPS and one FedEx number** settles the riskiest unknown (whether the carriers grant personal API access) before we build anything else.
 

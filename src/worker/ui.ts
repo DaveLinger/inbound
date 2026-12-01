@@ -3,7 +3,11 @@ export const PAGE = /* html */ `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141312" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inbound">
 <title>Inbound</title>
 <style>
 :root {
@@ -206,20 +210,55 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
   .cards { grid-template-columns: 1fr; }
 }
 
+.phone-only, #back { display: none; }
+/* Phones: one screen at a time (list, or a package with a Back button), tabs along the bottom. */
 @media (max-width: 760px) {
-  main { grid-template-columns: 1fr; }
+  header { padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); gap: 10px; }
+  header h1 { font-size: 22px; }
+  #back { display: none; align-items: center; gap: 4px; margin-right: auto; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; padding: 6px 4px; cursor: pointer; }
+  body[data-pane="detail"] #back { display: inline-flex; }
+  body[data-pane="detail"] header h1, body[data-pane="detail"] #dir, body[data-pane="tab"].v-emails #dir { display: none; }
+  body.v-emails header h1, body.v-stats header h1 { flex: 1; }
+  #view { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  #view button { padding: 10px 4px; border-radius: 9px; font-size: 13px; }
+  #view .phone-only { display: block; }
+  main { display: block; min-height: 0; padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
   #list { border-right: 0; }
-  #detail { border-top: 1px solid var(--line); padding: 16px; }
+  body[data-pane="list"] #detail { display: none; }
+  body[data-pane="detail"] #list, body[data-pane="tab"] #list { display: none; }
+  #detail { padding: 16px; }
+  #detail h2 { font-size: 23px; }
+  .row { padding: 12px 16px; }
+  /* Compact "today" summary above the list. */
+  .mdash { padding: 16px 16px 14px; border-bottom: 1px solid var(--line); }
+  .mdash h2.big { font-size: 26px; margin: 2px 0 2px; letter-spacing: -0.02em; }
+  .mdash .lede { margin-bottom: 14px; }
+  .mdash .notice { margin: -4px 0 14px; }
+  .mdash .weekwrap { margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+  .mdash .weekwrap::-webkit-scrollbar { display: none; }
+  .mdash .wday { min-height: 96px; }
+  .actions { flex-wrap: wrap; }
+  /* iOS zooms into any field under 16px. */
+  input, select, textarea { font-size: 16px !important; }
+  dl.facts { gap: 8px 14px; }
+  /* The email log becomes a stack of cards. */
+  table.emails, table.emails tbody, table.emails tr, table.emails td { display: block; }
+  table.emails tr:first-child { display: none; }
+  table.emails tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.emails td { border: 0; padding: 2px 0; }
+  table.emails td:first-child { color: var(--muted); font-size: 12px; }
 }
 </style>
 </head>
 <body>
 <header>
+  <button id="back" class="back" aria-label="Back">‹ <span>Packages</span></button>
   <h1>Inbound</h1>
   <div class="seg" id="dir">
     <button data-v="all" class="on">All</button><button data-v="inbound">In</button><button data-v="outbound">Out</button>
   </div>
-  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="archive">Archive</button><button data-v="emails">Emails</button></div>
+  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="archive">Archive</button><button data-v="stats" class="phone-only">Stats</button><button data-v="emails">Emails</button></div>
   <button class="primary" id="addBtn">+ Add</button>
 </header>
 <main>
@@ -261,7 +300,9 @@ async function load() {
   shipments = await api("/api/shipments" + (view === "archive" ? "?archived=1" : ""));
   renderList();
   if (selected && !editing) showDetail(selected);
-  else if (dashOn()) { renderDashboard(); api("/api/dashboard").then((d) => { dash = d; if (dashOn()) renderDashboard(); }).catch(() => {}); }
+  else if (dashOn()) renderDashboard();
+  if (!selected && !editing && (view === "list" || view === "stats"))
+    api("/api/dashboard").then((d) => { dash = d; if (dashOn()) renderDashboard(); if (isPhone() && view === "list" && !selected) renderList(); }).catch(() => {});
 }
 
 /**
@@ -286,8 +327,9 @@ function progress(s, startedAt) {
 
 function renderList() {
   const rows = shipments.filter((s) => dir === "all" || s.direction === dir);
-  if (!rows.length) { $("#list").innerHTML = view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'; return; }
-  $("#list").innerHTML = rows.map((s) => {
+  const top = isPhone() && view === "list" ? '<div class="mdash">' + dashTop(dashModel()) + "</div>" : "";
+  if (!rows.length) { $("#list").innerHTML = top + (view === "archive" ? '<p class="empty">Nothing archived.</p>' : '<p class="empty">No packages yet. Forward a shipping email or add a tracking number.</p>'); return; }
+  $("#list").innerHTML = top + rows.map((s) => {
     const d = daysUntil(s.eta_date);
     const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     const pr = s.status === "delivered" ? null : progress(s, s.started_at);
@@ -396,6 +438,7 @@ const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery:
 async function showDetail(id) {
   selected = id;
   editing = false;
+  enterDetail();
   renderList();
   const s = await api("/api/shipments/" + id);
   const [ic, head, sub] = hero(s);
@@ -500,9 +543,9 @@ function sourceFact(s) {
 
 async function act(s, a) {
   try {
-    if (a === "delivered") { await api("/api/shipments/" + s.id + "/delivered", { method: "POST" }); selected = null; $("#detail").className = ""; $("#detail").innerHTML = '<p class="muted">Marked delivered and moved to the Archive.</p>'; }
+    if (a === "delivered") { await api("/api/shipments/" + s.id + "/delivered", { method: "POST" }); selected = null; $("#detail").className = ""; $("#detail").innerHTML = '<p class="muted">Marked delivered and moved to the Archive.</p>'; if (isPhone()) { await load(); return goBack(); } }
     if (a === "refresh") await api("/api/shipments/" + s.id + "/refresh", { method: "POST" });
-    if (a === "archive") { await api("/api/shipments/" + s.id + "/archive", { method: "POST" }); selected = null; $("#detail").innerHTML = '<p class="muted">Archived.</p>'; }
+    if (a === "archive") { await api("/api/shipments/" + s.id + "/archive", { method: "POST" }); selected = null; $("#detail").innerHTML = '<p class="muted">Archived.</p>'; if (isPhone()) { await load(); return goBack(); } }
     if (a === "edit") return showEdit(s);
   } catch (e) {
     const box = $("#detail .actions");
@@ -517,6 +560,7 @@ const opt = (v, label, cur) => '<option value="' + esc(v) + '"' + (v === (cur ??
 
 function showEdit(s) {
   editing = true;
+  enterDetail();
   const d = $("#detail");
   d.innerHTML =
     "<h2>Edit package</h2>" +
@@ -546,7 +590,7 @@ function showEdit(s) {
   const del = f.querySelector("[data-delete]");
   del.onclick = async () => {
     if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "Delete for good?"; return; }
-    try { await api("/api/shipments/" + s.id, { method: "DELETE" }); editing = false; selected = null; d.className = ""; d.innerHTML = '<p class="muted">Deleted.</p>'; await load(); }
+    try { await api("/api/shipments/" + s.id, { method: "DELETE" }); editing = false; selected = null; d.className = ""; d.innerHTML = '<p class="muted">Deleted.</p>'; await load(); if (isPhone()) goBack(); }
     catch (err) { $("#editErr").textContent = err.message; }
   };
   f.onsubmit = async (e) => {
@@ -587,7 +631,7 @@ function watchCarrier(input, hint) {
 }
 
 function showAdd() {
-  editing = false; selected = null; renderList(); $("#detail").className = "";
+  editing = false; selected = null; enterDetail(); renderList(); $("#detail").className = "";
   $("#detail").innerHTML = "<h2>Add a package</h2>" +
     '<form class="add" id="addForm">' +
     '<div class="tn"><input name="tracking_number" placeholder="Tracking number" autocomplete="off"><span class="hint" id="tnHint"></span></div>' +
@@ -646,7 +690,7 @@ function showAdd() {
 async function showEmails() {
   const rows = await api("/api/emails");
   $("#list").innerHTML = '<p class="empty">Recent forwarded emails. Gmail confirmation codes show up here.</p>';
-  $("#detail").innerHTML = "<h2>Emails</h2><table><tr><th>When</th><th>From / subject</th><th>Outcome</th></tr>" + rows.map((r) => {
+  $("#detail").innerHTML = "<h2>Emails</h2><table class='emails'><tr><th>When</th><th>From / subject</th><th>Outcome</th></tr>" + rows.map((r) => {
     let extra = "";
     try { const p = JSON.parse(r.parse_result || "null"); if (p && p.verification) extra = "<br><b>Gmail code: " + esc(p.verification.code || "?") + "</b>" + (p.verification.link ? ' · <a target="_blank" rel="noopener" href="' + esc(p.verification.link) + '">confirm link</a>' : ""); else if (p && p.shipments) extra = "<br>" + p.shipments.map((x) => esc((x.title || "?") + " " + (x.trackingNumber || ""))).join("<br>"); } catch {}
     return "<tr><td>" + esc(new Date(r.received_at).toLocaleString()) + "</td><td>" + esc(r.from_header) + "<br>" + esc(r.subject) + "</td><td>" + esc(r.outcome) + " <span class=\\"muted\\">" + esc(r.parse_kind || "") + "</span>" + extra + "</td></tr>";
@@ -654,15 +698,44 @@ async function showEmails() {
 }
 
 
+// ---- Phone navigation: one screen at a time ----
+const mq = matchMedia("(max-width: 760px)");
+const isPhone = () => mq.matches;
+let listScroll = 0;
+/** "list" (package list), "detail" (a package, add or edit: has Back) or "tab" (Stats, Emails). */
+function setPane(p) {
+  document.body.dataset.pane = p;
+  document.body.className = "v-" + view;
+  $("#back span").textContent = view === "archive" ? "Archive" : "Packages";
+}
+/** Opening a package on a phone: remember the list position and make the back gesture work. */
+function enterDetail() {
+  if (isPhone() && document.body.dataset.pane === "list") { listScroll = scrollY; scrollTo(0, 0); }
+  setPane("detail");
+  if (isPhone() && !(history.state && history.state.pane === "detail")) history.pushState({ pane: "detail" }, "");
+}
+function leaveDetail() {
+  editing = false; selected = null; $("#detail").className = "";
+  if (view === "list") showDashboard();
+  else { setPane("list"); renderList(); $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; }
+  if (isPhone()) requestAnimationFrame(() => scrollTo(0, listScroll));
+}
+/** Back to the list: through history when we pushed an entry, so the stack stays tidy. */
+function goBack() {
+  if (history.state && history.state.pane === "detail") history.back();
+  else leaveDetail();
+}
+addEventListener("popstate", () => { if (document.body.dataset.pane === "detail") leaveDetail(); });
+
 // ---- Dashboard (detail pane with nothing selected) ----
 let dash = null;
 const K_ORDER = ["amazon", "fedex", "ups", "usps", "other"]; // stack order bottom-up; keeps purple and blue apart
 const K_NAME = { amazon: "Amazon", fedex: "FedEx", ups: "UPS", usps: "USPS", other: "Other" };
 let chartTable = false;
-const dashOn = () => view === "list" && !selected && !editing && !!$("#detail .dash");
+const dashOn = () => ((view === "list" && !selected && !editing) || view === "stats") && !!$("#detail .dash");
 
 async function showDashboard() {
-  selected = null; editing = false; $("#detail").className = ""; renderList();
+  selected = null; editing = false; $("#detail").className = ""; setPane("list"); renderList();
   if (!$("#detail .dash")) $("#detail").innerHTML = '<div class="dash"></div>';
   renderDashboard();
   try { dash = await api("/api/dashboard"); renderDashboard(); } catch {}
@@ -674,51 +747,62 @@ function dueIn(s) {
   return daysUntil(s.eta_date);
 }
 
-function renderDashboard() {
-  const box = $("#detail .dash"); if (!box) return;
+function dashModel() {
   const all = shipments.filter((s) => dir === "all" || s.direction === dir);
   const open = all.filter((s) => s.status !== "delivered");
   const late = open.filter((s) => s.status !== "out_for_delivery" && dueIn(s) !== null && dueIn(s) < 0);
   const byDay = [0, 1, 2, 3, 4, 5, 6].map((k) => open.filter((s) => dueIn(s) === k));
   const today = byDay[0].length, week = byDay.reduce((a, d) => a + d.length, 0);
-  const later = open.filter((s) => dueIn(s) > 6).length, undated = open.filter((s) => dueIn(s) === null).length;
-  const delivered = all.filter((s) => s.status === "delivered").length;
-  const review = open.filter((s) => s.status === "exception" || s.needs_review || late.includes(s)).length;
-  const ofd = open.filter((s) => s.status === "out_for_delivery").length;
+  return {
+    open, late, byDay, today, week,
+    later: open.filter((s) => dueIn(s) > 6).length,
+    undated: open.filter((s) => dueIn(s) === null).length,
+    delivered: all.filter((s) => s.status === "delivered").length,
+    review: open.filter((s) => s.status === "exception" || s.needs_review || late.includes(s)).length,
+    ofd: open.filter((s) => s.status === "out_for_delivery").length,
+  };
+}
+
+/** Date, headline, Amazon notice and the week strip. */
+function dashTop(m) {
   const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
-
-  const head = today ? plural(today, "package") + " arriving today" : week ? "Nothing arriving today" : open.length ? "Nothing due this week" : "All quiet";
-  const lede = [week - today ? (today ? (week - today) + " more this week" : plural(week, "package") + " due this week") : "",
-    later ? later + " later" : "", undated ? undated + " with no date yet" : "", late.length ? late.length + " late" : ""].filter(Boolean).join(" · ") ||
-    (open.length ? "" : "Forward a shipping email or add a tracking number to get started.");
-
+  const head = m.today ? plural(m.today, "package") + " arriving today" : m.week ? "Nothing arriving today" : m.open.length ? "Nothing due this week" : "All quiet";
+  const lede = [m.week - m.today ? (m.today ? (m.week - m.today) + " more this week" : plural(m.week, "package") + " due this week") : "",
+    m.later ? m.later + " later" : "", m.undated ? m.undated + " with no date yet" : "", m.late.length ? m.late.length + " late" : ""].filter(Boolean).join(" · ") ||
+    (m.open.length ? "" : "Forward a shipping email or add a tracking number to get started.");
   const chip = (s) => '<button class="pk c-' + esc(s.carrier || "other") + (s.direction === "outbound" ? " outbound" : "") + '" data-open="' + esc(s.id) + '" title="' + esc(s.title + (s.carrier ? " · " + (CARRIER_NAME[s.carrier] || s.carrier) : "")) + '">' + esc(s.title) + "</button>";
   const col = (cls, label, num, list) => '<div class="wday ' + cls + '"><div class="dl"><span>' + esc(label) + "</span><b>" + esc(num) + "</b></div>" +
     (list.length ? list.map(chip).join("") : '<div class="none">—</div>') + "</div>";
   const cols = [];
-  if (late.length) cols.push(col("late", "Late", String(late.length), late));
-  byDay.forEach((list, k) => {
+  if (m.late.length) cols.push(col("late", "Late", String(m.late.length), m.late));
+  m.byDay.forEach((list, k) => {
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k);
     cols.push(col(k === 0 ? "today" : "", k === 0 ? "Today" : k === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short" }), String(d.getDate()), list));
   });
+  return '<div class="date">' + esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) + "</div>" +
+    '<h2 class="big">' + esc(head) + "</h2>" + '<p class="lede">' + esc(lede) + "</p>" + amazonNotice() +
+    '<div class="weekwrap"><div class="week" style="--cols:' + cols.length + '">' + cols.join("") + "</div></div>";
+}
 
+/** Tiles, recent activity and the 12-month chart. */
+function dashRest(m) {
   const tile = (ic, n, label, cls) => '<div class="tile ' + (cls || "") + '">' + icon(ic) + "<div><b>" + n + "</b><span>" + esc(label) + "</span></div></div>";
-
   const recent = dash ? dash.recent : null;
   const feed = recent === null ? '<li class="emptyfeed">Loading…</li>' : recent.length ? recent.map((e) =>
     '<li data-open="' + esc(e.shipment_id) + '"><span class="dot ' + esc(e.carrier || "") + '"></span><div class="what"><div>' + esc(e.description) + "</div><div><small>" +
     esc(e.title) + (e.location ? " · " + esc(place(e.location)) : "") + '</small></div></div><time title="' + esc(new Date(e.timestamp).toLocaleString()) + '">' + esc(ago(e.timestamp)) + "</time></li>").join("")
     : '<li class="emptyfeed">No tracking updates yet.</li>';
-
-  box.innerHTML =
-    '<div class="date">' + esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) + "</div>" +
-    '<h2 class="big">' + esc(head) + "</h2>" + '<p class="lede">' + esc(lede) + "</p>" + amazonNotice() +
-    '<div class="weekwrap"><div class="week" style="--cols:' + cols.length + '">' + cols.join("") + "</div></div>" +
-    '<div class="tiles">' + tile("truck", week, "Due this week") + tile("pin", ofd, "Out for delivery") +
-      tile("alert", review, "Need a look", review ? "alert" : "") + tile("check", delivered, "Delivered, not archived") + "</div>" +
+  return '<div class="tiles">' + tile("truck", m.week, "Due this week") + tile("pin", m.ofd, "Out for delivery") +
+      tile("alert", m.review, "Need a look", m.review ? "alert" : "") + tile("check", m.delivered, "Delivered, not archived") + "</div>" +
     '<div class="cards"><div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div>" +
     '<div class="card"><h3>Last 12 months<span class="sp"></span><button data-table>' + (chartTable ? "Show chart" : "Show table") + "</button></h3>" + historyChart() + "</div></div>";
+}
 
+function renderDashboard() {
+  const box = $("#detail .dash"); if (!box) return;
+  const m = dashModel();
+  // The phone's Stats tab skips the headline and week strip: those sit above its package list.
+  box.innerHTML = view === "stats" ? '<h2 class="big">Stats</h2>' + amazonNotice() + dashRest(m) : dashTop(m) + dashRest(m);
   box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => showDetail(el.dataset.open));
   const tb = box.querySelector("[data-table]"); if (tb) tb.onclick = () => { chartTable = !chartTable; renderDashboard(); };
   wireTips(box);
@@ -792,9 +876,25 @@ function wireTips(root) {
 
 function seg(el, cb) { el.querySelectorAll("button").forEach((b) => b.onclick = () => { el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cb(b.dataset.v); }); }
 seg($("#dir"), (v) => { dir = v; renderList(); if (dashOn()) renderDashboard(); });
-seg($("#view"), (v) => { view = v; selected = null; editing = false; $("#detail").className = ""; if (v === "emails") showEmails(); else if (v === "list") { $("#detail").innerHTML = '<div class="dash"></div>'; load(); } else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
+seg($("#view"), (v) => {
+  view = v; selected = null; editing = false; $("#detail").className = "";
+  if (history.state && history.state.pane === "detail") history.replaceState(null, "");
+  if (v === "emails") { setPane("tab"); showEmails(); }
+  else if (v === "stats") { setPane("tab"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); }
+  else if (v === "list") { setPane("list"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); }
+  else { setPane("list"); $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); }
+  scrollTo(0, 0);
+});
 $("#addBtn").onclick = showAdd;
-$("#list").onclick = (e) => { const r = e.target.closest(".row"); if (r) showDetail(r.dataset.id); };
+$("#list").onclick = (e) => { const r = e.target.closest(".row, [data-open]"); if (r) showDetail(r.dataset.id || r.dataset.open); };
+$("#back").onclick = goBack;
+// Crossing the phone breakpoint (rotating, resizing): Stats only exists on phones.
+mq.addEventListener("change", () => {
+  if (!isPhone() && view === "stats") return $('#view [data-v="list"]').click();
+  renderList();
+  if (!isPhone() && view === "list" && !selected && !editing && !$("#detail .dash")) showDashboard();
+});
+setPane("list");
 // The title goes back to the dashboard; so does Escape when a package (not a form) is open.
 $("header h1").style.cursor = "pointer";
 $("header h1").onclick = () => { if (view !== "list") $('#view [data-v="list"]').click(); else showDashboard(); };

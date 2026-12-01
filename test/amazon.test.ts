@@ -47,6 +47,16 @@ test("a shipped email carries its track link; other senders' links are ignored",
   const r = parseEmail(email({ subject: "Shipped 1 item: Electrical Accessories", text: SHIPPED }), { ownerName: "Dave Linger" });
   assert.equal(r.shipments[0]?.orderNumber, "113-1111111-2222222");
   assert.match(r.shipments[0]?.trackUrl ?? "", /shipmentId=NffL3n890/);
+  const fwd = parseEmail(
+    email({
+      fromAddress: "dave@example.com",
+      fromName: "Dave",
+      subject: "Fwd: Shipped 1 item: Electrical Accessories",
+      text: "---------- Forwarded message ---------\nFrom: Amazon.com <shipment-tracking@amazon.com>\nDate: Fri, Nov 27, 2026\nSubject: Shipped 1 item\n\n" + SHIPPED,
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  assert.match(fwd.shipments[0]?.trackUrl ?? "", /shipmentId=NffL3n890/);
   const other = parseEmail(email({ fromAddress: "store@example.com", fromName: "Store", subject: "Your order has shipped", text: SHIPPED }));
   assert.equal(other.shipments[0]?.trackUrl, undefined);
 });
