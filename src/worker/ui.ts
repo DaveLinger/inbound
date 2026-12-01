@@ -36,6 +36,9 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .row.c-fedex { background: var(--fedex-bg); color: var(--fedex); }
 .row.c-usps { background: var(--usps-bg); color: var(--usps); }
 .row.outbound { background: var(--out-bg); color: var(--out); }
+/* Outgoing rows mirror incoming ones, like sent messages: text right-aligned, day count on the right. */
+.row.outbound { grid-template-columns: 1fr 56px; text-align: right; }
+.row.outbound .days { order: 2; }
 .row.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row.delivered { opacity: 0.6; }
 .days { text-align: center; }
