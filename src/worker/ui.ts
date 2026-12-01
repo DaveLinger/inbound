@@ -11,6 +11,8 @@ export const PAGE = /* html */ `<!doctype html>
   --ups: #7a4a1e; --ups-bg: #f5ece2; --fedex: #4d148c; --fedex-bg: #efe7fa;
   --usps: #1f4f9c; --usps-bg: #e6eefb; --out: #2f7d4f; --out-bg: #e5f4ea; --other: #4a4842; --other-bg: #efede8;
   --ok: #2f7d4f; --warn: #b3261e; --accent: #1d1c1a;
+  /* Chart marks only: carrier hues re-stepped to pass the dataviz palette checks. */
+  --k-fedex: #7b3fd0; --k-ups: #b06a1f; --k-usps: #2f72d6; --k-other: #b8b4ac;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -18,6 +20,7 @@ export const PAGE = /* html */ `<!doctype html>
     --ups: #d9a877; --ups-bg: #33251a; --fedex: #b99cf0; --fedex-bg: #2a1f40;
     --usps: #8fb4f2; --usps-bg: #18243a; --out: #7fd3a0; --out-bg: #16301f; --other: #c9c5bd; --other-bg: #262422;
     --ok: #6fcf97; --warn: #ff8a80; --accent: #f1efea;
+    --k-fedex: #9a6fe8; --k-ups: #c0812f; --k-usps: #3f8ae6; --k-other: #5d5a54;
   }
 }
 * { box-sizing: border-box; }
@@ -57,7 +60,7 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .row.outbound .t { justify-content: flex-end; }
 .row .s { font-size: 13px; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 1px; }
-#detail { padding: 24px 28px; --c: var(--ink); --c-bg: var(--panel); }
+#detail { padding: 24px 28px; min-width: 0; --c: var(--ink); --c-bg: var(--panel); }
 #detail.c-ups { --c: var(--ups); --c-bg: var(--ups-bg); }
 #detail.c-fedex { --c: var(--fedex); --c-bg: var(--fedex-bg); }
 #detail.c-usps { --c: var(--usps); --c-bg: var(--usps-bg); }
@@ -130,6 +133,70 @@ form.add .tn .hint { position: absolute; right: 8px; top: 50%; transform: transl
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .empty { padding: 32px 16px; color: var(--muted); }
+/* Dashboard: what the detail pane shows when no package is selected. */
+.dash { max-width: 1100px; }
+.dash .date { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+#detail .dash h2.big { font-size: 32px; margin: 4px 0 2px; letter-spacing: -0.02em; }
+.dash .lede { color: var(--muted); margin: 0 0 22px; }
+.weekwrap { overflow-x: auto; margin: 0 0 22px; }
+.week { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; }
+.wday { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 128px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.wday.today { border-color: var(--ink); }
+.wday.late { border-color: var(--warn); }
+.wday .dl { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+.wday .dl b { font-size: 20px; font-weight: 600; color: var(--ink); }
+.wday.late .dl, .wday.late .dl b { color: var(--warn); }
+.wday .none { margin: auto 0; text-align: center; font-size: 12px; color: var(--muted); opacity: 0.6; }
+.pk { display: block; width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 4px 7px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: var(--other-bg); color: var(--other); }
+.pk.c-ups { background: var(--ups-bg); color: var(--ups); }
+.pk.c-fedex { background: var(--fedex-bg); color: var(--fedex); }
+.pk.c-usps { background: var(--usps-bg); color: var(--usps); }
+.pk.outbound { background: var(--out-bg); color: var(--out); text-align: right; }
+.pk:hover { filter: brightness(1.08); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 22px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; align-items: center; }
+.tile .ic { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.tile b { display: block; font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; }
+.tile span { color: var(--muted); font-size: 13px; }
+.tile.alert .ic, .tile.alert b { color: var(--warn); }
+.cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.card h3 { margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; display: flex; align-items: center; }
+.card h3 .sp { flex: 1; }
+.card h3 button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; text-transform: none; letter-spacing: 0; }
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.feed li:first-child { border-top: 0; }
+.feed .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k-other); }
+.feed .dot.fedex { background: var(--k-fedex); } .feed .dot.ups { background: var(--k-ups); } .feed .dot.usps { background: var(--k-usps); }
+.feed .what { min-width: 0; font-size: 14px; }
+.feed .what div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed .what small { color: var(--muted); font-size: 12px; }
+.feed time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.feed .emptyfeed { color: var(--muted); font-size: 14px; cursor: default; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.chart { position: relative; }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 150px; border-bottom: 1px solid var(--line); }
+.bar { flex: 1; height: 100%; display: flex; flex-direction: column-reverse; gap: 2px; position: relative; }
+.bar i { display: block; flex: none; min-height: 2px; }
+.bar i.top { border-radius: 4px 4px 0 0; }
+.bar .lbl { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); font-weight: 600; }
+.bars:hover .bar:not(:hover) i { opacity: 0.45; }
+.months { display: flex; gap: 6px; margin-top: 5px; }
+.months span { flex: 1; text-align: center; font-size: 11px; color: var(--muted); }
+.chart table { font-size: 12px; }
+.chart td:not(:first-child), .chart th:not(:first-child) { text-align: right; }
+.hist { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.hist b { color: var(--ink); font-weight: 600; }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.5; display: none; white-space: nowrap; }
+#tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+@media (max-width: 760px) {
+  .week { grid-template-columns: repeat(var(--cols), 128px); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 760px) {
   main { grid-template-columns: 1fr; }
   #list { border-right: 0; }
@@ -148,8 +215,9 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 </header>
 <main>
   <section id="list"></section>
-  <section id="detail"><p class="muted">Select a package.</p></section>
+  <section id="detail"></section>
 </main>
+<div id="tip"></div>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -184,6 +252,7 @@ async function load() {
   shipments = await api("/api/shipments" + (view === "archive" ? "?archived=1" : ""));
   renderList();
   if (selected && !editing) showDetail(selected);
+  else if (dashOn()) { renderDashboard(); api("/api/dashboard").then((d) => { dash = d; if (dashOn()) renderDashboard(); }).catch(() => {}); }
 }
 
 /**
@@ -548,11 +617,145 @@ async function showEmails() {
   }).join("") + "</table>";
 }
 
+
+// ---- Dashboard (detail pane with nothing selected) ----
+let dash = null;
+const K_ORDER = ["fedex", "ups", "usps", "other"]; // stack order bottom-up; keeps purple and blue apart
+const K_NAME = { fedex: "FedEx", ups: "UPS", usps: "USPS", other: "Other" };
+let chartTable = false;
+const dashOn = () => view === "list" && !selected && !editing && !!$("#detail .dash");
+
+async function showDashboard() {
+  selected = null; editing = false; $("#detail").className = ""; renderList();
+  if (!$("#detail .dash")) $("#detail").innerHTML = '<div class="dash"></div>';
+  renderDashboard();
+  try { dash = await api("/api/dashboard"); renderDashboard(); } catch {}
+}
+
+/** Day offset a package is due (0 = today), counting out-for-delivery as today. */
+function dueIn(s) {
+  if (s.status === "out_for_delivery") return 0;
+  return daysUntil(s.eta_date);
+}
+
+function renderDashboard() {
+  const box = $("#detail .dash"); if (!box) return;
+  const all = shipments.filter((s) => dir === "all" || s.direction === dir);
+  const open = all.filter((s) => s.status !== "delivered");
+  const late = open.filter((s) => s.status !== "out_for_delivery" && dueIn(s) !== null && dueIn(s) < 0);
+  const byDay = [0, 1, 2, 3, 4, 5, 6].map((k) => open.filter((s) => dueIn(s) === k));
+  const today = byDay[0].length, week = byDay.reduce((a, d) => a + d.length, 0);
+  const later = open.filter((s) => dueIn(s) > 6).length, undated = open.filter((s) => dueIn(s) === null).length;
+  const delivered = all.filter((s) => s.status === "delivered").length;
+  const review = open.filter((s) => s.status === "exception" || s.needs_review || late.includes(s)).length;
+  const ofd = open.filter((s) => s.status === "out_for_delivery").length;
+  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+
+  const head = today ? plural(today, "package") + " arriving today" : week ? "Nothing arriving today" : open.length ? "Nothing due this week" : "All quiet";
+  const lede = [week - today ? (today ? (week - today) + " more this week" : plural(week, "package") + " due this week") : "",
+    later ? later + " later" : "", undated ? undated + " with no date yet" : "", late.length ? late.length + " late" : ""].filter(Boolean).join(" · ") ||
+    (open.length ? "" : "Forward a shipping email or add a tracking number to get started.");
+
+  const chip = (s) => '<button class="pk c-' + esc(s.carrier || "other") + (s.direction === "outbound" ? " outbound" : "") + '" data-open="' + esc(s.id) + '" title="' + esc(s.title + (s.carrier ? " · " + (CARRIER_NAME[s.carrier] || s.carrier) : "")) + '">' + esc(s.title) + "</button>";
+  const col = (cls, label, num, list) => '<div class="wday ' + cls + '"><div class="dl"><span>' + esc(label) + "</span><b>" + esc(num) + "</b></div>" +
+    (list.length ? list.map(chip).join("") : '<div class="none">—</div>') + "</div>";
+  const cols = [];
+  if (late.length) cols.push(col("late", "Late", String(late.length), late));
+  byDay.forEach((list, k) => {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k);
+    cols.push(col(k === 0 ? "today" : "", k === 0 ? "Today" : k === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short" }), String(d.getDate()), list));
+  });
+
+  const tile = (ic, n, label, cls) => '<div class="tile ' + (cls || "") + '">' + icon(ic) + "<div><b>" + n + "</b><span>" + esc(label) + "</span></div></div>";
+
+  const recent = dash ? dash.recent : null;
+  const feed = recent === null ? '<li class="emptyfeed">Loading…</li>' : recent.length ? recent.map((e) =>
+    '<li data-open="' + esc(e.shipment_id) + '"><span class="dot ' + esc(e.carrier || "") + '"></span><div class="what"><div>' + esc(e.description) + "</div><div><small>" +
+    esc(e.title) + (e.location ? " · " + esc(place(e.location)) : "") + '</small></div></div><time title="' + esc(new Date(e.timestamp).toLocaleString()) + '">' + esc(ago(e.timestamp)) + "</time></li>").join("")
+    : '<li class="emptyfeed">No tracking updates yet.</li>';
+
+  box.innerHTML =
+    '<div class="date">' + esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) + "</div>" +
+    '<h2 class="big">' + esc(head) + "</h2>" + '<p class="lede">' + esc(lede) + "</p>" +
+    '<div class="weekwrap"><div class="week" style="--cols:' + cols.length + '">' + cols.join("") + "</div></div>" +
+    '<div class="tiles">' + tile("truck", week, "Due this week") + tile("pin", ofd, "Out for delivery") +
+      tile("alert", review, "Need a look", review ? "alert" : "") + tile("check", delivered, "Delivered, not archived") + "</div>" +
+    '<div class="cards"><div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div>" +
+    '<div class="card"><h3>Last 12 months<span class="sp"></span><button data-table>' + (chartTable ? "Show chart" : "Show table") + "</button></h3>" + historyChart() + "</div></div>";
+
+  box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => showDetail(el.dataset.open));
+  const tb = box.querySelector("[data-table]"); if (tb) tb.onclick = () => { chartTable = !chartTable; renderDashboard(); };
+  wireTips(box);
+}
+
+function historyChart() {
+  if (!dash) return '<p class="muted">Loading…</p>';
+  const months = [];
+  const now = new Date();
+  for (let k = 11; k >= 0; k--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+    months.push({ key: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), d, n: { fedex: 0, ups: 0, usps: 0, other: 0 }, total: 0 });
+  }
+  for (const r of dash.monthly) {
+    const m = months.find((x) => x.key === r.month); if (!m) continue;
+    const k = K_ORDER.includes(r.carrier) ? r.carrier : "other";
+    m.n[k] += r.n; m.total += r.n;
+  }
+  const sums = Object.fromEntries(K_ORDER.map((k) => [k, months.reduce((a, m) => a + m.n[k], 0)]));
+  const legend = '<div class="legend">' + K_ORDER.map((k) => '<span><i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + " " + sums[k] + "</span>").join("") + "</div>";
+  const mlabel = (m, long) => m.d.toLocaleDateString(undefined, long ? { month: "long", year: "numeric" } : { month: "short" });
+  const t = dash.totals || {};
+  const since = t.since ? new Date(t.since).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "";
+  const busiest = dash.busiest ? new Date(dash.busiest.month + "-01T00:00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
+  const pace = t.last_year_to_date ? Math.round((t.this_year / t.last_year_to_date - 1) * 100) : null;
+  const hist = '<p class="hist"><b>' + Number(t.total || 0).toLocaleString() + "</b> packages since " + esc(since) +
+    " · <b>" + (t.this_year || 0) + "</b> this year" + (pace !== null ? " (" + (pace >= 0 ? "+" : "") + pace + "% vs. this time last year)" : "") +
+    (busiest ? " · busiest month " + esc(busiest) + " (" + dash.busiest.n + ")" : "") + "</p>";
+
+  if (chartTable) {
+    return '<div class="chart">' + legend + "<table><tr><th>Month</th>" + K_ORDER.map((k) => "<th>" + K_NAME[k] + "</th>").join("") + "<th>Total</th></tr>" +
+      months.map((m) => "<tr><td>" + esc(mlabel(m, true)) + "</td>" + K_ORDER.map((k) => "<td>" + m.n[k] + "</td>").join("") + "<td><b>" + m.total + "</b></td></tr>").join("") + "</table></div>" + hist;
+  }
+  const max = Math.max(1, ...months.map((m) => m.total)) * 1.12;
+  const peak = months.reduce((a, m) => (m.total > a.total ? m : a), months[0]);
+  const bars = months.map((m, i) => {
+    const segs = K_ORDER.filter((k) => m.n[k] > 0);
+    const tip = "<b>" + esc(mlabel(m, true)) + " · " + m.total + "</b><br>" + K_ORDER.filter((k) => m.n[k]).map((k) => '<i style="background:var(--k-' + k + ')"></i>' + K_NAME[k] + " " + m.n[k]).join("<br>");
+    // Only the busiest month and this month get a number on top.
+    const showLbl = m.total && (m === peak || i === months.length - 1);
+    return '<div class="bar" data-tip="' + esc(tip) + '" aria-label="' + esc(mlabel(m, true) + ": " + m.total + " packages") + '">' +
+      segs.map((k, j) => '<i class="' + (j === segs.length - 1 ? "top" : "") + '" style="height:' + (m.n[k] / max * 100).toFixed(2) + "%;background:var(--k-" + k + ')"></i>').join("") +
+      (showLbl ? '<span class="lbl" style="bottom:calc(' + (m.total / max * 100).toFixed(2) + '% + 4px)">' + m.total + "</span>" : "") + "</div>";
+  }).join("");
+  return '<div class="chart">' + legend + '<div class="bars" role="img" aria-label="Packages per month, last 12 months">' + bars + '</div><div class="months">' +
+    months.map((m) => "<span>" + esc(m.d.toLocaleDateString(undefined, { month: "narrow" })) + "</span>").join("") + "</div></div>" + hist;
+}
+
+function wireTips(root) {
+  const tip = $("#tip");
+  root.querySelectorAll("[data-tip]").forEach((el) => {
+    el.onmousemove = (e) => {
+      tip.innerHTML = el.dataset.tip; tip.style.display = "block";
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      let x = e.clientX + 14, y = e.clientY - h - 10;
+      if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+      if (y < 8) y = e.clientY + 16;
+      tip.style.left = x + "px"; tip.style.top = y + "px";
+    };
+    el.onmouseleave = () => { tip.style.display = "none"; };
+  });
+}
+
 function seg(el, cb) { el.querySelectorAll("button").forEach((b) => b.onclick = () => { el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); cb(b.dataset.v); }); }
-seg($("#dir"), (v) => { dir = v; renderList(); });
-seg($("#view"), (v) => { view = v; selected = null; editing = false; $("#detail").className = ""; if (v === "emails") showEmails(); else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
+seg($("#dir"), (v) => { dir = v; renderList(); if (dashOn()) renderDashboard(); });
+seg($("#view"), (v) => { view = v; selected = null; editing = false; $("#detail").className = ""; if (v === "emails") showEmails(); else if (v === "list") { $("#detail").innerHTML = '<div class="dash"></div>'; load(); } else { $("#detail").innerHTML = '<p class="muted">Select a package.</p>'; load(); } });
 $("#addBtn").onclick = showAdd;
 $("#list").onclick = (e) => { const r = e.target.closest(".row"); if (r) showDetail(r.dataset.id); };
+// The title goes back to the dashboard; so does Escape when a package (not a form) is open.
+$("header h1").style.cursor = "pointer";
+$("header h1").onclick = () => { if (view !== "list") $('#view [data-v="list"]').click(); else showDashboard(); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && view === "list" && selected && !editing) showDashboard(); });
+$("#detail").innerHTML = '<div class="dash"></div>';
 load().catch((e) => { $("#list").innerHTML = '<p class="empty err">' + esc(e.message) + "</p>"; });
 setInterval(() => { if (view !== "emails") load(); }, 60000);
 </script>

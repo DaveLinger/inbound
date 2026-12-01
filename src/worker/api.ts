@@ -8,6 +8,7 @@ import {
   findByTracking,
   getEvents,
   getSourceEmail,
+  dashboardStats,
   getShipment,
   insertImported,
   listShipments,
@@ -149,6 +150,7 @@ app.delete("/api/shipments/:id", async (c) => {
 
 app.post("/api/poll", async (c) => c.json(await pollDue(c.env.DB, c.env)));
 
+app.get("/api/dashboard", async (c) => c.json(await dashboardStats(c.env.DB)));
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 
 /** Remaining 17TRACK credits (each fallback registration spends one). */
