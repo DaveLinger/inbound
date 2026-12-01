@@ -303,6 +303,37 @@ function pirateShipReceipt(email: InboundEmail, body: string): ParseResult | und
   return { kind: "merchant", parser: "pirateship-receipt", shipments, final: true };
 }
 
+/**
+ * Pirate Ship's "Your shipment is on its way!" goes from ship@pirateship.com under the
+ * shipper's name. From a seller it's the user's inbound package; when the shipper is the
+ * user (a BCC copy of their own tracking email), it's outbound to the "Dear …" recipient.
+ */
+function pirateShipNotice(email: InboundEmail, body: string, opts: ParseOptions): ParseResult | undefined {
+  if (email.fromAddress.toLowerCase() !== "ship@pirateship.com") return undefined;
+  const candidates = findTrackingNumbers(body, email.html ?? "");
+  if (!candidates.length) return undefined;
+  const owner = opts.ownerName?.trim().toLowerCase();
+  const sender = email.fromName.trim();
+  const mine = !!owner && (sender.toLowerCase() === owner || sender.toLowerCase().split(/\s+/)[0] === owner.split(/\s+/)[0]);
+  const recipient = /\bDear ([A-Z][\w'-]+(?: [A-Z][\w'-]+)?)/.exec(body)?.[1];
+  const ships = /will ship on (\d{1,2}\/\d{1,2}\/\d{2,4})/i.exec(body)?.[1];
+  return {
+    kind: "merchant",
+    parser: mine ? "pirateship-mine" : "pirateship-seller",
+    final: true,
+    shipments: candidates.map((c) => ({
+      trackingNumber: c.number,
+      carrier: c.carrier,
+      title: mine ? `Package to ${recipient ?? "recipient"}` : `Package from ${sender}`,
+      merchant: mine ? recipient : sender,
+      direction: mine ? "outbound" : "inbound",
+      status: "label_created",
+      statusText: ships ? `Ships ${ships}` : "Label created",
+      confidence: "medium",
+    })),
+  };
+}
+
 /** Amazon shows the recipient as "Dan - RICHMOND, KY". Someone else's name means a gift. */
 function recipientIsSomeoneElse(body: string, ownerName?: string): boolean {
   const first = ownerName?.trim().split(/\s+/)[0]?.toLowerCase();
@@ -323,8 +354,8 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
     return { kind: "gmail_verification", parser: "gmail", verification: { code, link, forwarder }, shipments: [] };
   }
 
-  const receipt = pirateShipReceipt(email, body);
-  if (receipt) return receipt;
+  const pirate = pirateShipReceipt(email, body) ?? pirateShipNotice(email, body, opts);
+  if (pirate) return pirate;
 
   // Some senders (USPS Informed Delivery) keep tracking numbers only in the HTML part.
   const htmlText = email.html ? htmlToText(email.html) : "";

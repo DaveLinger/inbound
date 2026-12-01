@@ -237,3 +237,18 @@ test("Pirate Ship: receipts are outbound labels, seller notices are inbound", ()
   assert.equal(notice.shipments[0]?.direction, "inbound");
   assert.equal(notice.shipments[0]?.merchant, "Some Seller");
 });
+
+test("Pirate Ship: a BCC copy of my own tracking email is outbound to the recipient", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "ship@pirateship.com",
+      fromName: "Dave Linger",
+      subject: "Your shipment is on its way!",
+      text: "Dear Pat, We wanted to let you know that your package will ship on 12/02/26 via USPS Ground Advantage. Track: 9200969970001793158719",
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  assert.equal(r.final, true);
+  const s = r.shipments[0]!;
+  assert.deepEqual([s.direction, s.merchant, s.title, s.trackingNumber], ["outbound", "Pat", "Package to Pat", "9200969970001793158719"]);
+});

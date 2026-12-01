@@ -74,6 +74,35 @@ export async function findByOrderNumber(db: D1Database, orderNumber: string): Pr
     .first<Shipment>();
 }
 
+/**
+ * An outbound entry with no tracking number yet (a Pirate Ship receipt) whose recipient
+ * matches by first name: the tracking email that follows supplies its number.
+ */
+export async function findLabelAwaitingNumber(db: D1Database, recipient: string): Promise<Shipment | null> {
+  const first = recipient.trim().split(/\s+/)[0];
+  if (!first) return null;
+  const since = new Date(Date.now() - 14 * 86400_000).toISOString();
+  return db
+    .prepare(
+      `SELECT * FROM shipments
+       WHERE direction = 'outbound' AND tracking_number IS NULL AND archived_at IS NULL
+         AND created_at >= ? AND (merchant = ? OR merchant LIKE ?)
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(since, first, `${first} %`)
+    .first<Shipment>();
+}
+
+export async function attachTrackingNumber(db: D1Database, id: string, carrier: string | null, trackingNumber: string) {
+  await db
+    .prepare(
+      "UPDATE shipments SET tracking_number = ?, carrier = COALESCE(?, carrier), needs_review = 0, next_poll_at = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(trackingNumber, carrier, now(), now(), id)
+    .run();
+  return getShipment(db, id);
+}
+
 export async function getEvents(db: D1Database, shipmentId: string): Promise<EventRow[]> {
   const { results } = await db
     .prepare("SELECT * FROM events WHERE shipment_id = ? ORDER BY timestamp DESC")
