@@ -2,7 +2,8 @@
 // if Inbound ever moves to a Docker container.
 import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/types.ts";
 import type { ImportRow } from "../ingest/deliveries-import.ts";
-import type { Category, Direction, ParsedShipment } from "../ingest/parse.ts";
+import { amazonShipmentId, type Category, type Direction, type ParsedShipment } from "../ingest/parse.ts";
+import type { ClientUpdate } from "./client-update.ts";
 
 export interface Shipment {
   id: string;
@@ -34,6 +35,11 @@ export interface Shipment {
   aggregator: string | null;
   /** Source uuid for rows imported from a Deliveries export. */
   import_ref: string | null;
+  /** When a native app last read this package's page (Amazon), and why it couldn't. */
+  client_checked_at: string | null;
+  client_error: string | null;
+  /** 1 once you've renamed it, so an app's item name won't overwrite your title. */
+  title_locked: number;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -116,11 +122,20 @@ export async function findByTracking(db: D1Database, trackingNumber: string): Pr
 }
 
 /** Number-less entries (Amazon orders, label receipts) are matched by order number instead. */
-export async function findByOrderNumber(db: D1Database, orderNumber: string): Promise<Shipment | null> {
-  return db
-    .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL AND archived_at IS NULL")
-    .bind(orderNumber)
-    .first<Shipment>();
+/**
+ * Number-less entries matched by order number. One Amazon order can ship in several boxes, each
+ * with its own shipmentId: an email naming a shipmentId matches the entry with that id, or an
+ * entry that has none yet (from the "Ordered" email), but never a different shipment of the order.
+ */
+export async function findByOrderNumber(db: D1Database, orderNumber: string, shipmentId?: string): Promise<Shipment | null> {
+  const rows = (
+    await db
+      .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL AND archived_at IS NULL ORDER BY created_at")
+      .bind(orderNumber)
+      .all<Shipment>()
+  ).results;
+  if (!shipmentId) return rows[0] ?? null;
+  return rows.find((r) => amazonShipmentId(r.carrier_url) === shipmentId) ?? rows.find((r) => !amazonShipmentId(r.carrier_url)) ?? null;
 }
 
 /**
@@ -180,6 +195,7 @@ export interface NewShipment {
   needsReview?: boolean;
   createdVia: "email" | "app" | "mcp" | "api" | "import";
   sourceEmailId?: string | null;
+  carrierUrl?: string | null;
 }
 
 export async function createShipment(db: D1Database, s: NewShipment): Promise<Shipment> {
@@ -189,8 +205,8 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
     .prepare(
       `INSERT INTO shipments (id, title, carrier, tracking_number, direction, category, merchant, counterparty,
          order_number, status, status_text, eta_date, eta_source, needs_review, created_via, source_email_id,
-         next_poll_at, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         carrier_url, next_poll_at, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       id,
@@ -209,6 +225,7 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
       s.needsReview ? 1 : 0,
       s.createdVia,
       s.sourceEmailId ?? null,
+      s.carrierUrl ?? null,
       s.trackingNumber && s.carrier ? ts : null, // poll right away
       ts,
       ts,
@@ -291,6 +308,7 @@ const EDITABLE = [
   "needs_review",
   "archived_at",
   "next_poll_at",
+  "title_locked",
 ] as const;
 export type EditableField = (typeof EDITABLE)[number];
 
@@ -412,6 +430,7 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShi
            title = CASE WHEN title = merchant OR title = tracking_number THEN COALESCE(?, title) ELSE title END,
            merchant = COALESCE(merchant, ?),
            source_email_id = COALESCE(source_email_id, ?),
+           carrier_url = CASE WHEN ? IS NOT NULL AND (carrier_url IS NULL OR carrier_url LIKE '%amazon.com%') THEN ? ELSE carrier_url END,
            updated_at = ?
          WHERE id = ?`,
       )
@@ -425,6 +444,8 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShi
         p.title ?? null,
         p.merchant ?? null,
         emailId,
+        p.trackUrl ?? null,
+        p.trackUrl ?? null,
         ts,
         s.id,
       ),
@@ -481,4 +502,124 @@ export async function recentEmails(db: D1Database, limit = 50) {
     .bind(limit)
     .all();
   return results;
+}
+
+// ---------------------------------------------------------------------------
+// Native-app updates (Amazon order pages read on the device)
+
+/**
+ * Packages an app should check on Amazon: active Amazon orders with no carrier number yet.
+ * `url` is the shipment's own tracking page when an email supplied one, else the order page
+ * (which lists every shipment's "Track package" button).
+ */
+export async function amazonQueue(db: D1Database) {
+  const { results } = await db
+    .prepare(
+      `SELECT id, title, order_number, carrier_url, status, eta_date, client_checked_at, client_error
+         FROM shipments
+        WHERE archived_at IS NULL AND status != 'delivered' AND tracking_number IS NULL
+          AND (merchant LIKE 'Amazon%' OR carrier_url LIKE '%amazon.com%')
+        ORDER BY client_checked_at IS NOT NULL, client_checked_at`,
+    )
+    .all<{ id: string; title: string; order_number: string | null; carrier_url: string | null; status: string; eta_date: string | null; client_checked_at: string | null; client_error: string | null }>();
+  return results
+    .map((r) => ({
+      ...r,
+      url: r.carrier_url && /amazon\.com/i.test(r.carrier_url)
+        ? r.carrier_url
+        : r.order_number && /^\d{3}-\d{7}-\d{7}$/.test(r.order_number)
+          ? `https://www.amazon.com/your-orders/order-details?orderID=${r.order_number}`
+          : null,
+    }))
+    .filter((r) => r.url);
+}
+
+/**
+ * Merges an app's reading of a package's page. The app is the best source Inbound has for
+ * Amazon-delivered packages, so its status and ETA win over email; a carrier's own ETA still wins
+ * once there is one. A carrier number from the page hands the package to the normal poller.
+ */
+export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUpdate): Promise<{ attached?: string; skipped?: string }> {
+  const ts = now();
+  if (u.error) {
+    await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ?").bind(ts, u.error, ts, s.id).run();
+    return {};
+  }
+  const note: { attached?: string; skipped?: string } = {};
+  let carrier: string | null = null, number: string | null = null;
+  if (u.trackingNumber && !s.tracking_number) {
+    const other = await findByTracking(db, u.trackingNumber);
+    if (other && other.id !== s.id) note.skipped = `${u.trackingNumber} is already tracked as "${other.title}"`;
+    else { carrier = u.carrier ?? null; number = u.trackingNumber; note.attached = number; }
+  }
+  const latest = [...u.events].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+  const deliveredEvent = u.events.find((e) => e.status === "delivered")?.timestamp;
+  const delivered = u.status === "delivered";
+  // Item names replace Amazon's category titles, never a name you typed.
+  const takeTitle = u.title && !s.title_locked && s.created_via !== "app" ? u.title : null;
+  const stmts: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `UPDATE shipments SET
+           status = COALESCE(?, status),
+           status_text = CASE WHEN ? IS NOT NULL THEN ? ELSE status_text END,
+           eta_date = CASE WHEN ? IS NOT NULL AND COALESCE(eta_source, '') != 'carrier' THEN ? ELSE eta_date END,
+           eta_window = CASE WHEN ? IS NOT NULL AND COALESCE(eta_source, '') != 'carrier' THEN ? ELSE eta_window END,
+           eta_source = CASE WHEN ? IS NOT NULL AND COALESCE(eta_source, '') != 'carrier' THEN 'amazon' ELSE eta_source END,
+           delivered_at = CASE WHEN ? THEN COALESCE(?, delivered_at, ?) ELSE delivered_at END,
+           last_location = COALESCE(?, last_location),
+           last_event_at = COALESCE(?, last_event_at),
+           title = COALESCE(?, title),
+           carrier = COALESCE(?, carrier),
+           tracking_number = COALESCE(?, tracking_number),
+           next_poll_at = CASE WHEN ? IS NOT NULL THEN ? ELSE next_poll_at END,
+           carrier_url = CASE WHEN ? IS NOT NULL THEN NULL WHEN ? IS NOT NULL THEN ? ELSE carrier_url END,
+           needs_review = CASE WHEN ? IS NOT NULL THEN 0 ELSE needs_review END,
+           client_checked_at = ?, client_error = NULL, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        u.status ?? null,
+        u.statusText ?? null, u.statusText ?? null,
+        u.etaDate ?? null, u.etaDate ?? null,
+        u.etaDate ?? null, u.etaWindow ?? null,
+        u.etaDate ?? null,
+        delivered ? 1 : 0, u.deliveredAt ?? null, deliveredEvent ?? ts,
+        latest?.location ?? null,
+        latest?.timestamp ?? null,
+        takeTitle,
+        carrier,
+        number,
+        number, ts,
+        // A carrier number switches "View on" to the carrier's site; otherwise keep the Amazon page.
+        number, u.trackUrl ?? null, u.trackUrl ?? null,
+        takeTitle,
+        ts, ts,
+        s.id,
+      ),
+    ...u.events.map((e) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO events (shipment_id, timestamp, status, description, location, carrier_code, source)
+           VALUES (?,?,?,?,?,NULL,?)`,
+        )
+        .bind(s.id, e.timestamp, e.status, e.description, e.location, u.source),
+    ),
+  ];
+  await db.batch(stmts);
+  return note;
+}
+
+export async function setClientState(db: D1Database, key: string, value: string, detail: string | null) {
+  await db
+    .prepare(
+      `INSERT INTO client_state (key, value, detail, updated_at) VALUES (?,?,?,?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
+    )
+    .bind(key, value, detail, now())
+    .run();
+}
+
+export async function getClientState(db: D1Database, key: string) {
+  return db.prepare("SELECT value, detail, updated_at FROM client_state WHERE key = ?").bind(key).first<{ value: string; detail: string | null; updated_at: string }>();
 }

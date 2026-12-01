@@ -2,7 +2,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import PostalMime from "postal-mime";
 import { extractWithClaude, mergeExtraction } from "../ingest/llm.ts";
-import { bodyText, parseEmail, type InboundEmail, type ParseResult } from "../ingest/parse.ts";
+import { amazonShipmentId, bodyText, parseEmail, type InboundEmail, type ParseResult } from "../ingest/parse.ts";
 import {
   applyEmailUpdate,
   attachTrackingNumber,
@@ -113,7 +113,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     let existing = p.trackingNumber
       ? await findByTracking(env.DB, p.trackingNumber)
       : p.orderNumber
-        ? await findByOrderNumber(env.DB, p.orderNumber)
+        ? await findByOrderNumber(env.DB, p.orderNumber, amazonShipmentId(p.trackUrl))
         : null;
     // A tracking email for a label we already know about (from its receipt) fills in the number.
     if (!existing && p.trackingNumber && p.direction === "outbound" && p.merchant) {
@@ -142,6 +142,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
       needsReview: p.confidence === "low",
       createdVia: "email",
       sourceEmailId: emailId,
+      carrierUrl: p.trackUrl ?? null,
     });
     ids.push(s.id);
     created = true;

@@ -30,6 +30,8 @@ export interface ParsedShipment {
   status?: ShipmentStatus;
   statusText?: string;
   etaDate?: string;
+  /** Amazon's own tracking page for this shipment (see amazonTrackUrl). */
+  trackUrl?: string;
   confidence: Confidence;
 }
 
@@ -277,6 +279,31 @@ function shipperFromBody(body: string): string | undefined {
   return v;
 }
 
+/**
+ * Amazon's tracking page for one shipment. "Track package" links carry orderId + shipmentId,
+ * which name a single shipment (an order can ship in several); we keep just those and drop the
+ * ref/vt tracking junk. Amazon Shipping (third-party sellers) links to track.amazon.com instead;
+ * that one is kept whole, since its query string may be what lets it open without signing in.
+ */
+export function amazonTrackUrl(text: string): string | undefined {
+  const raw = text.replace(/&amp;/g, "&");
+  const pt = /https:\/\/www\.amazon\.com\/progress-tracker\/package[^\s"'<>)]*/i.exec(raw)?.[0];
+  if (pt) {
+    const q = new URL(pt).searchParams;
+    const orderId = q.get("orderId"), shipmentId = q.get("shipmentId");
+    if (orderId && shipmentId) {
+      const idx = q.get("packageIndex") ?? "0";
+      return `https://www.amazon.com/progress-tracker/package?orderId=${encodeURIComponent(orderId)}&shipmentId=${encodeURIComponent(shipmentId)}&packageIndex=${encodeURIComponent(idx)}`;
+    }
+  }
+  return /https:\/\/track\.amazon\.com\/tracking\/[^\s"'<>)]+/i.exec(raw)?.[0];
+}
+
+/** The shipmentId in an Amazon progress-tracker URL, if any. */
+export function amazonShipmentId(url: string | null | undefined): string | undefined {
+  return url ? /[?&]shipmentId=([^&]+)/.exec(url)?.[1] : undefined;
+}
+
 function orderNumberFrom(s: string): string | undefined {
   return /order\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9][A-Z0-9-]{4,30})/i.exec(s)?.[1];
 }
@@ -400,10 +427,12 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   const merchant = merchantFrom(email);
   const title = titleFromSubject(email.subject) ?? merchant;
   const orderNumber = orderNumberFrom(`${email.subject}\n${body}`);
+  const trackUrl = /amazon\.com$/i.test(from) ? amazonTrackUrl(`${body}\n${email.html ?? ""}`) : undefined;
+  const withUrl = (list: ParsedShipment[]) => (trackUrl ? list.map((x) => ({ ...x, trackUrl })) : list);
   return {
     kind: "merchant",
     parser: "merchant",
-    shipments: candidates.length
+    shipments: withUrl(candidates.length
       ? candidates.map((c) => ({
           trackingNumber: c.number,
           carrier: c.carrier,
@@ -418,6 +447,6 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
           confidence: c.strong && title !== merchant ? "medium" : "low",
         }))
       : // Shipping-related but no tracking number yet (e.g. "order confirmed").
-        [{ title, merchant, orderNumber, direction, category, status: status ?? "label_created", statusText, etaDate: eta, confidence: "low" }],
+        [{ title, merchant, orderNumber, direction, category, status: status ?? "label_created", statusText, etaDate: eta, confidence: "low" }]),
   };
 }

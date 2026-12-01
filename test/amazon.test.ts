@@ -1,0 +1,92 @@
+// Amazon tracking links from emails, and the native apps' client-update payloads.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { amazonShipmentId, amazonTrackUrl, parseEmail, type InboundEmail } from "../src/ingest/parse.ts";
+import { parseClientUpdate } from "../src/worker/client-update.ts";
+
+const email = (p: Partial<InboundEmail>): InboundEmail => ({
+  envelopeFrom: "someone+caf_=pkg@gmail.com",
+  to: "pkg@track.linger.dev",
+  fromAddress: "shipment-tracking@amazon.com",
+  fromName: "Amazon.com",
+  subject: "",
+  text: "",
+  html: "",
+  receivedAt: new Date("2026-11-28T03:28:25Z"),
+  ...p,
+});
+
+// Modeled on a real "Shipped" email (order and shipment ids changed).
+const SHIPPED = `Dave, your package was shipped!
+Arriving Monday
+Dave - FAIRMONT, WV
+Order #
+113-1111111-2222222
+Track package
+https://www.amazon.com/progress-tracker/package?_encoding=UTF8&orderId=113-1111111-2222222&packageIndex=0&shipmentId=NffL3n890&vt=NOTIFICATIONS&ref_=p_btn_fed_track_package`;
+
+test("Amazon track links keep only orderId, shipmentId and packageIndex", () => {
+  assert.equal(
+    amazonTrackUrl(SHIPPED),
+    "https://www.amazon.com/progress-tracker/package?orderId=113-1111111-2222222&shipmentId=NffL3n890&packageIndex=0",
+  );
+  // HTML-escaped ampersands, as in the HTML part.
+  assert.equal(
+    amazonTrackUrl('<a href="https://www.amazon.com/progress-tracker/package?orderId=113-1&amp;shipmentId=Abc&amp;packageIndex=1&amp;ref_=x">'),
+    "https://www.amazon.com/progress-tracker/package?orderId=113-1&shipmentId=Abc&packageIndex=1",
+  );
+  assert.equal(amazonShipmentId("https://www.amazon.com/progress-tracker/package?orderId=113-1&shipmentId=Abc&packageIndex=1"), "Abc");
+  // Amazon Shipping links are kept whole.
+  const ship = "https://track.amazon.com/tracking/9361051443276918372070?redirectionSource=EMAIL&ato=Oe9Za";
+  assert.equal(amazonTrackUrl(`Track and Manage package (${ship})`), ship);
+  // An order page alone names no shipment.
+  assert.equal(amazonTrackUrl("https://www.amazon.com/your-orders/order-details?orderID=113-9819398-9853002"), undefined);
+});
+
+test("a shipped email carries its track link; other senders' links are ignored", () => {
+  const r = parseEmail(email({ subject: "Shipped 1 item: Electrical Accessories", text: SHIPPED }), { ownerName: "Dave Linger" });
+  assert.equal(r.shipments[0]?.orderNumber, "113-1111111-2222222");
+  assert.match(r.shipments[0]?.trackUrl ?? "", /shipmentId=NffL3n890/);
+  const other = parseEmail(email({ fromAddress: "store@example.com", fromName: "Store", subject: "Your order has shipped", text: SHIPPED }));
+  assert.equal(other.shipments[0]?.trackUrl, undefined);
+});
+
+test("client updates: a full Amazon reading", () => {
+  const r = parseClientUpdate({
+    source: "amazon",
+    status: "out_for_delivery",
+    status_text: "Out for delivery",
+    eta_date: "2026-12-02",
+    eta_window: "11:00 - 15:00",
+    title: "  Klein Tools 32500 Multi-Bit Screwdriver  ",
+    track_url: "https://www.amazon.com/progress-tracker/package?orderId=113-1&shipmentId=Abc&packageIndex=0",
+    events: [{ timestamp: "2026-12-02T07:12:00-05:00", status: "out_for_delivery", description: "Out for delivery", location: "Fairmont, WV" }],
+  });
+  assert.ok("update" in r);
+  const u = r.update;
+  assert.equal(u.etaWindow, "11:00–15:00");
+  assert.equal(u.title, "Klein Tools 32500 Multi-Bit Screwdriver");
+  assert.equal(u.events[0]?.timestamp, "2026-12-02T12:12:00.000Z");
+});
+
+test("client updates: a carrier hand-off only takes valid numbers", () => {
+  const ok = parseClientUpdate({ source: "amazon", tracking_number: "1Z999AA10123456784" });
+  assert.ok("update" in ok && ok.update.carrier === "ups" && ok.update.trackingNumber === "1Z999AA10123456784");
+  const bad = parseClientUpdate({ source: "amazon", tracking_number: "TBA123456789000" });
+  assert.ok("errors" in bad);
+});
+
+test("client updates: delivered time implies delivered; errors are reported alone", () => {
+  const d = parseClientUpdate({ source: "amazon", delivered_at: "2026-12-02T16:40:00Z" });
+  assert.ok("update" in d && d.update.status === "delivered");
+  const e = parseClientUpdate({ source: "amazon", error: "signed_out" });
+  assert.ok("update" in e && e.update.error === "signed_out");
+  assert.ok("errors" in parseClientUpdate({ source: "amazon", error: "signed_out", status: "delivered" }));
+});
+
+test("client updates: bad input is refused with reasons", () => {
+  const r = parseClientUpdate({ source: "ebay", eta_date: "Monday", track_url: "https://evil.example.com/x", events: [{ description: "x" }] });
+  assert.ok("errors" in r);
+  assert.equal(r.errors.length, 4);
+  assert.ok("errors" in parseClientUpdate(null));
+});

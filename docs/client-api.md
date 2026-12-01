@@ -1,0 +1,79 @@
+# Client API: Amazon updates from the native apps
+
+The Mac and iPhone apps read Amazon order pages on the device (see PLAN.md, *Amazon tracking from the apps*). The server never fetches amazon.com and never receives cookies or page HTML. It only gets the fields below. Every call uses the same basic auth as the rest of the API (`-u x:$APP_PASSWORD`).
+
+## 1. What to check
+
+`GET /api/client/amazon/queue`
+
+```json
+{
+  "state": { "value": "signed_in", "detail": null, "updated_at": "2026-12-01T21:38:40Z" },
+  "items": [
+    {
+      "id": "d73f44b5-…",
+      "title": "Tools (2 items)",
+      "order_number": "113-5555555-6666666",
+      "status": "in_transit",
+      "eta_date": "2026-12-03",
+      "client_checked_at": null,
+      "client_error": null,
+      "url": "https://www.amazon.com/progress-tracker/package?orderId=113-5555555-6666666&shipmentId=ShipAAA&packageIndex=0"
+    }
+  ]
+}
+```
+
+Items are active, undelivered Amazon orders with no carrier number. Least recently checked come first. `url` is the shipment's own tracking page when an email supplied one. Otherwise it's the order page (`/your-orders/order-details?orderID=…`), which lists a "Track package" button for each shipment.
+
+Load pages one at a time, a few seconds apart, with a small cap per run.
+
+## 2. Report each package
+
+`POST /api/shipments/:id/client-update`
+
+```json
+{
+  "source": "amazon",
+  "status": "out_for_delivery",
+  "status_text": "Out for delivery",
+  "eta_date": "2026-12-01",
+  "eta_window": "11:00–15:00",
+  "delivered_at": null,
+  "title": "Klein Tools Multi-Bit Screwdriver",
+  "tracking_number": null,
+  "carrier": null,
+  "track_url": "https://www.amazon.com/progress-tracker/package?orderId=…&shipmentId=…&packageIndex=0",
+  "events": [
+    { "timestamp": "2026-12-01T07:12:00-05:00", "status": "out_for_delivery", "description": "Out for delivery", "location": "Fairmont, WV" }
+  ]
+}
+```
+
+Every field except `source` is optional; send what the page showed.
+
+| Field | Rules |
+|---|---|
+| `status` | `label_created`, `in_transit`, `out_for_delivery`, `delivered`, `exception`, `unknown` |
+| `eta_date` | `YYYY-MM-DD`. Ignored once a carrier has given its own ETA |
+| `eta_window` | 24-hour `HH:MM–HH:MM` (a hyphen works too) |
+| `delivered_at` | ISO 8601. Implies `status: delivered` |
+| `title` | The real item name. Replaces Amazon's category title unless you renamed the package or added it yourself |
+| `tracking_number` + `carrier` | Only if Amazon handed the box to UPS, FedEx or USPS. The number must pass its check digit. Inbound attaches it and looks it up right away, and from then on the carrier poller tracks it. A number already tracked elsewhere is skipped and reported back as `skipped` |
+| `track_url` | https on amazon.com only |
+| `events` | Up to 100: ISO `timestamp`, `description`, optional `status` and `location`. Duplicates are ignored |
+
+If the page couldn't be read, send only `{ "source": "amazon", "error": "<reason>" }`:
+
+| `error` | Meaning | What Inbound shows |
+|---|---|---|
+| `signed_out` | Amazon redirected to sign-in | Dashboard notice: sign in to Amazon in the app |
+| `challenge` | A robot check or CAPTCHA. Stop the run; never try to solve it | Same notice, worded for a robot check |
+| `unreadable` | The page loaded but the extractor found nothing | "Couldn't read Amazon's page" on the package |
+| `not_found` | The order page doesn't list this shipment | Shown on the package |
+
+Any successful read marks the Amazon session `signed_in`, which clears the notice. Invalid input gets a 400 with an `errors` list.
+
+## 3. Session state, without a package
+
+`POST /api/client/amazon/state` with `{ "state": "signed_in" | "signed_out" | "challenge", "detail": "optional note" }`. Use it after the sign-in sheet closes, or when a run stops before reaching any package. The web dashboard reads it from `/api/dashboard` (`amazon`).

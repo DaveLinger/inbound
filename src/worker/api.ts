@@ -9,6 +9,10 @@ import {
   getEvents,
   getSourceEmail,
   dashboardStats,
+  amazonQueue,
+  applyClientUpdate,
+  getClientState,
+  setClientState,
   getShipment,
   insertImported,
   listShipments,
@@ -20,6 +24,7 @@ import { SeventeenTrackError, seventeenTrackFrom } from "../carriers/seventeentr
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
+import { parseClientUpdate } from "./client-update.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 
@@ -96,6 +101,8 @@ app.patch("/api/shipments/:id", async (c) => {
   const patch = await c.req.json<Partial<Record<EditableField, string | number | null>>>();
   if (patch.tracking_number) patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
   if (patch.eta_date !== undefined) patch.eta_source = patch.eta_date ? "manual" : null;
+  // A title you typed is yours: app updates (Amazon item names) won't replace it.
+  if (patch.title !== undefined) patch.title_locked = 1;
   const s = await updateShipment(c.env.DB, c.req.param("id"), patch);
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
 });
@@ -150,7 +157,43 @@ app.delete("/api/shipments/:id", async (c) => {
 
 app.post("/api/poll", async (c) => c.json(await pollDue(c.env.DB, c.env)));
 
-app.get("/api/dashboard", async (c) => c.json(await dashboardStats(c.env.DB)));
+app.get("/api/dashboard", async (c) => {
+  const [stats, amazon] = await Promise.all([dashboardStats(c.env.DB), getClientState(c.env.DB, "amazon")]);
+  return c.json({ ...stats, amazon });
+});
+
+// ---- Native apps: Amazon order pages are read on the device, never by this server. ----
+
+/** What the app should check, plus the last sign-in state it reported. */
+app.get("/api/client/amazon/queue", async (c) => {
+  const [items, state] = await Promise.all([amazonQueue(c.env.DB), getClientState(c.env.DB, "amazon")]);
+  return c.json({ state, items });
+});
+
+/** The app's Amazon session: signed_in, signed_out (needs you to sign in) or challenge (a bot check). */
+app.post("/api/client/amazon/state", async (c) => {
+  const b = await c.req.json<{ state?: string; detail?: string }>().catch(() => ({}) as { state?: string; detail?: string });
+  if (!b.state || !["signed_in", "signed_out", "challenge"].includes(b.state)) return c.json({ error: "state must be signed_in, signed_out or challenge" }, 400);
+  await setClientState(c.env.DB, "amazon", b.state, typeof b.detail === "string" ? b.detail.slice(0, 300) : null);
+  return c.json(await getClientState(c.env.DB, "amazon"));
+});
+
+/** One package's page, as the app read it (or why it couldn't). See parseClientUpdate for the fields. */
+app.post("/api/shipments/:id/client-update", async (c) => {
+  const s = await getShipment(c.env.DB, c.req.param("id"));
+  if (!s) return c.json({ error: "not found" }, 404);
+  const parsed = parseClientUpdate(await c.req.json().catch(() => null));
+  if ("errors" in parsed) return c.json({ error: parsed.errors.join("; "), errors: parsed.errors }, 400);
+  const u = parsed.update;
+  // Being able to read any page means the session works; a sign-in or bot wall means it doesn't.
+  if (u.error === "signed_out" || u.error === "challenge") await setClientState(c.env.DB, u.source, u.error, null);
+  else if (!u.error) await setClientState(c.env.DB, u.source, "signed_in", null);
+  const note = await applyClientUpdate(c.env.DB, s, u);
+  const fresh = (await getShipment(c.env.DB, s.id))!;
+  // A carrier number from the page: look it up now rather than at the next cron tick.
+  const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;
+  return c.json({ shipment: poll ? await getShipment(c.env.DB, s.id) : fresh, ...note, poll });
+});
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 
 /** Remaining 17TRACK credits (each fallback registration spends one). */

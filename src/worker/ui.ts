@@ -189,6 +189,8 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 .chart td:not(:first-child), .chart th:not(:first-child) { text-align: right; }
 .hist { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .hist b { color: var(--ink); font-weight: 600; }
+.notice { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--warn); color: var(--ink); border-radius: 12px; padding: 10px 14px; margin: -8px 0 18px; font-size: 14px; }
+.notice .ic { width: 18px; height: 18px; color: var(--warn); flex: none; margin-top: 1px; }
 #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.5; display: none; white-space: nowrap; }
 #tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 @media (max-width: 760px) {
@@ -401,7 +403,7 @@ async function showDetail(id) {
   const etaFact = s.eta_date
     ? esc(new Date(s.eta_date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) +
       (s.eta_window ? " · " + esc(windowText(s.eta_window)) : "") +
-      ' <span class="muted small">' + esc({ carrier: "from " + (carrier || "carrier"), email: "from email", manual: "set by you", import: "from Deliveries" }[s.eta_source] || "") + "</span>"
+      ' <span class="muted small">' + esc({ carrier: "from " + (carrier || "carrier"), email: "from email", manual: "set by you", import: "from Deliveries", amazon: "from Amazon" }[s.eta_source] || "") + "</span>"
     : '<span class="muted">Unknown</span>';
 
   // Events grouped by day; only the newest is full strength.
@@ -437,14 +439,27 @@ async function showDetail(id) {
     '<dl class="facts">' +
       "<dt>Tracking</dt><dd>" + (s.tracking_number ? '<span class="mono">' + esc(s.tracking_number) + '</span><button class="copy" data-copy="' + esc(s.tracking_number) + '" title="Copy">' + icon("copy") + "</button>" : '<span class="muted">None yet</span>') + "</dd>" +
       "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
-      "<dt>Last checked</dt><dd>" + (s.last_polled_at ? '<span title="' + esc(new Date(s.last_polled_at).toLocaleString()) + '">' + esc(ago(s.last_polled_at)) + "</span>" : '<span class="muted">Never</span>') +
-        pollNote(s, carrier) + "</dd>" +
+      "<dt>Last checked</dt><dd>" + checkedFact(s) + pollNote(s, carrier) + "</dd>" +
       "<dt>Source</dt><dd>" + sourceFact(s) + "</dd>" +
     "</dl>" + evHtml;
   $("#detail").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(s, b.dataset.act));
   $("#detail").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.title = "Copied"; b.style.color = "var(--ok)"; } catch {}
   });
+}
+
+// The carrier poll, or for Amazon orders the app's last read of Amazon's page, whichever is newer.
+const CLIENT_ERROR = {
+  signed_out: "Amazon needs you to sign in again in the app.",
+  challenge: "Amazon showed a robot check. Open the app and sign in.",
+  unreadable: "Couldn't read Amazon's page.",
+  not_found: "Amazon's page didn't list this shipment.",
+};
+function checkedFact(s) {
+  const viaApp = s.client_checked_at && (!s.last_polled_at || s.client_checked_at > s.last_polled_at);
+  const at = viaApp ? s.client_checked_at : s.last_polled_at;
+  const when = at ? '<span title="' + esc(new Date(at).toLocaleString()) + '">' + esc(ago(at)) + "</span>" + (viaApp ? ' <span class="muted small">on Amazon, from the app</span>' : "") : '<span class="muted">Never</span>';
+  return when + (s.client_error ? '<div class="err small">' + esc(CLIENT_ERROR[s.client_error] || s.client_error) + "</div>" : "");
 }
 
 // Where the package came from: the email (subject + sender), else how it was added.
@@ -676,7 +691,7 @@ function renderDashboard() {
 
   box.innerHTML =
     '<div class="date">' + esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) + "</div>" +
-    '<h2 class="big">' + esc(head) + "</h2>" + '<p class="lede">' + esc(lede) + "</p>" +
+    '<h2 class="big">' + esc(head) + "</h2>" + '<p class="lede">' + esc(lede) + "</p>" + amazonNotice() +
     '<div class="weekwrap"><div class="week" style="--cols:' + cols.length + '">' + cols.join("") + "</div></div>" +
     '<div class="tiles">' + tile("truck", week, "Due this week") + tile("pin", ofd, "Out for delivery") +
       tile("alert", review, "Need a look", review ? "alert" : "") + tile("check", delivered, "Delivered, not archived") + "</div>" +
@@ -686,6 +701,14 @@ function renderDashboard() {
   box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => showDetail(el.dataset.open));
   const tb = box.querySelector("[data-table]"); if (tb) tb.onclick = () => { chartTable = !chartTable; renderDashboard(); };
   wireTips(box);
+}
+
+// Shown when the app last reported it can't read Amazon (signed out, or stuck at a bot check).
+function amazonNotice() {
+  const a = dash && dash.amazon;
+  if (!a || a.value === "signed_in") return "";
+  const msg = a.value === "challenge" ? "Amazon showed the app a robot check, so Amazon orders aren't updating. Open the app and sign in to Amazon." : "The app is signed out of Amazon, so Amazon orders aren't updating. Open the app and sign in to Amazon.";
+  return '<div class="notice">' + icon("alert") + "<span>" + esc(msg) + ' <span class="muted" title="' + esc(new Date(a.updated_at).toLocaleString()) + '">Reported ' + esc(ago(a.updated_at)) + ".</span></span></div>";
 }
 
 function historyChart() {

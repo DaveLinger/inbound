@@ -119,6 +119,7 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
           : (a.category ?? prev?.category),
       status: prev?.status ?? a.status ?? undefined,
       statusText: prev?.statusText,
+      trackUrl: prev?.trackUrl,
       etaDate: prev?.etaDate ?? (a.eta_date && /^\d{4}-\d{2}-\d{2}$/.test(a.eta_date) ? a.eta_date : undefined),
       confidence: n && a.item_name ? "high" : n ? "medium" : "low",
     });
