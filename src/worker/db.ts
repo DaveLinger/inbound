@@ -66,6 +66,14 @@ export async function findByTracking(db: D1Database, trackingNumber: string): Pr
   return db.prepare("SELECT * FROM shipments WHERE tracking_number = ?").bind(trackingNumber).first<Shipment>();
 }
 
+/** Number-less entries (Amazon orders, label receipts) are matched by order number instead. */
+export async function findByOrderNumber(db: D1Database, orderNumber: string): Promise<Shipment | null> {
+  return db
+    .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL AND archived_at IS NULL")
+    .bind(orderNumber)
+    .first<Shipment>();
+}
+
 export async function getEvents(db: D1Database, shipmentId: string): Promise<EventRow[]> {
   const { results } = await db
     .prepare("SELECT * FROM events WHERE shipment_id = ? ORDER BY timestamp DESC")

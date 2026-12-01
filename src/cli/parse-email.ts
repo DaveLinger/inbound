@@ -32,10 +32,11 @@ for (const path of positionals) {
     html: mail.html ?? "",
     receivedAt: mail.date ? new Date(mail.date) : new Date(),
   };
-  let result = parseEmail(email);
+  const ownerName = process.env.OWNER_NAME;
+  let result = parseEmail(email, { ownerName });
   console.log(`\n${path}\n  subject: ${email.subject}\n  rules:   ${result.kind} (${result.parser})`);
-  if (client && result.kind !== "gmail_verification") {
-    const ai = await extractWithClaude(client, email, result);
+  if (client && result.kind !== "gmail_verification" && !result.final) {
+    const ai = await extractWithClaude(client, email, result, ownerName);
     console.log(`  claude:  ${JSON.stringify(ai)}`);
     if (ai) result = mergeExtraction(email, result, ai);
   }

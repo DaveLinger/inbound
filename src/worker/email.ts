@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import PostalMime from "postal-mime";
 import { extractWithClaude, mergeExtraction } from "../ingest/llm.ts";
 import { bodyText, parseEmail, type InboundEmail, type ParseResult } from "../ingest/parse.ts";
-import { applyEmailUpdate, createShipment, findByTracking, logEmail } from "./db.ts";
+import { applyEmailUpdate, createShipment, findByOrderNumber, findByTracking, logEmail } from "./db.ts";
 import type { Env } from "./env.ts";
 
 export interface IngestOutcome {
@@ -65,7 +65,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     return { outcome: "rejected", emailId, shipmentIds: [], reason: "untrusted sender" };
   }
 
-  let result = parseEmail(email);
+  let result = parseEmail(email, { ownerName: env.OWNER_NAME });
 
   if (result.kind === "gmail_verification") {
     // Surfaced in the web UI's email log; Dave clicks the link or enters the code.
@@ -75,10 +75,11 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
   }
 
   // Claude refines everything except clearly unrelated mail with no tracking numbers.
-  if (env.ANTHROPIC_API_KEY && (result.kind !== "unrelated" || /ship|track|deliver|order/i.test(email.subject))) {
+  const worthAsking = !result.final && (result.kind !== "unrelated" || /ship|track|deliver|order/i.test(email.subject));
+  if (env.ANTHROPIC_API_KEY && worthAsking) {
     try {
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-      const ai = await extractWithClaude(client, email, result);
+      const ai = await extractWithClaude(client, email, result, env.OWNER_NAME);
       if (ai) result = mergeExtraction(email, result, ai);
     } catch (err) {
       // Rule-based result still stands; note the failure for debugging.
@@ -95,7 +96,11 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
   const ids: string[] = [];
   let created = false;
   for (const p of result.shipments) {
-    const existing = p.trackingNumber ? await findByTracking(env.DB, p.trackingNumber) : null;
+    const existing = p.trackingNumber
+      ? await findByTracking(env.DB, p.trackingNumber)
+      : p.orderNumber
+        ? await findByOrderNumber(env.DB, p.orderNumber)
+        : null;
     if (existing) {
       await applyEmailUpdate(env.DB, existing, p, emailId);
       ids.push(existing.id);

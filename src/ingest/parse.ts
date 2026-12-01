@@ -40,6 +40,13 @@ export interface ParseResult {
   parser: string;
   verification?: { code?: string; link?: string; forwarder?: string };
   shipments: ParsedShipment[];
+  /** The rules fully understood this email; don't send it to Claude. */
+  final?: boolean;
+}
+
+export interface ParseOptions {
+  /** The user's name, e.g. "Dave Linger". Lets the parser spot packages going to someone else. */
+  ownerName?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +137,8 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
   const labelled = /tracking\s*(?:#|no\.?|number|id)?\s*[:#]?\s*([0-9A-Z][0-9A-Z \-]{9,40})/gi;
   for (const m of text.matchAll(labelled)) add(m[1]!.replace(/\s+[A-Za-z].*$/, ""), true);
 
-  const tokens = /\b(1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}US|\d{12}|\d{15}|\d{20,22}|\d{26}|\d{30}|\d{34})\b/g;
+  // Lookarounds keep prices like "27.549999999999997" from matching.
+  const tokens = /(?<![.,$\d])\b(1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}US|\d{12}|\d{15}|\d{20,22}|\d{26}|\d{30}|\d{34})\b(?![.,]\d)/g;
   for (const m of text.matchAll(tokens)) add(m[1]!, false);
   // Grouped digits like "9200 9699 7000 1793 1587 19".
   for (const m of text.matchAll(/\b(\d{4}(?: \d{4}){4,5}(?: \d{1,4})?)\b/g)) add(m[1]!, false);
@@ -141,7 +149,12 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
 // ---------------------------------------------------------------------------
 // Status and dates
 
-export function statusFromText(s: string): { status?: ShipmentStatus; text?: string } {
+export function statusFromText(raw: string): { status?: ShipmentStatus; text?: string } {
+  const s = raw
+    // Progress bars ("Ordered Shipped Out for delivery Delivered") list every stage.
+    .replace(/ordered\s+shipped\s+out for delivery\s+delivered/gi, " ")
+    // Future tense: "another update when it's been delivered".
+    .replace(/\b(?:when|once|after|until|before)\b[^.\n]{0,30}\bdelivered\b/gi, " ");
   const rules: Array<[RegExp, ShipmentStatus, string]> = [
     [/\bwas delivered\b|\bdelivered\b(?!\s+(?:by|on|today by))|has been delivered/i, "delivered", "Delivered"],
     [/out for delivery/i, "out_for_delivery", "Out for delivery"],
@@ -216,7 +229,10 @@ const OUTBOUND =
 
 function categorize(subject: string, body: string, from: string): { direction: Direction; category?: Category } {
   const s = `${subject}\n${body.slice(0, 3000)}`;
-  const outbound = OUTBOUND.test(s) || LABEL_SERVICE.test(from);
+  // Label services also email buyers on a seller's behalf ("Your shipment is on its way!"):
+  // those are inbound. Their receipts and label emails are the user's own shipments.
+  const sellerNotice = /on (?:its|the) way|has shipped|will ship/i.test(subject);
+  const outbound = OUTBOUND.test(s) || (LABEL_SERVICE.test(from) && !sellerNotice);
   if (!outbound) return { direction: "inbound" };
   if (/return|refund|\bRMA\b/i.test(s)) {
     return { direction: "outbound", category: /warranty|repair|\bRMA\b/i.test(s) ? "warranty" : "return" };
@@ -239,11 +255,11 @@ function merchantFrom(email: InboundEmail): string | undefined {
 }
 
 function titleFromSubject(subject: string): string | undefined {
-  const s = subject.replace(/^(?:fwd?|re):\s*/i, "");
+  const s = subject.replace(/^(?:fwd?|re):\s*/i, "").replace(/^[^\p{L}\p{N}"“'‘]+/u, "");
   const quoted = /["“'‘](.{3,80}?)["”'’]/.exec(s);
   if (quoted) return quoted[1]!.trim();
   const patterns = [
-    /^shipped:\s*(.+)$/i,
+    /^shipped(?: \d+ items?)?:\s*(.+)$/i,
     /^(?:your )?(.{3,60}?) (?:has|have) (?:shipped|been shipped)/i,
     /order (?:of|for) (.{3,60}?)(?: has| is|$)/i,
   ];
@@ -268,7 +284,34 @@ function orderNumberFrom(s: string): string | undefined {
 // ---------------------------------------------------------------------------
 // Entry point
 
-export function parseEmail(email: InboundEmail): ParseResult {
+/** Pirate Ship payment receipts: one "Label <Recipient>: N Label Batch" row per batch. */
+function pirateShipReceipt(email: InboundEmail, body: string): ParseResult | undefined {
+  if (!/@pirateship\.com$/i.test(email.fromAddress) || !/^receipt for/i.test(email.subject)) return undefined;
+  const shipments: ParsedShipment[] = [];
+  for (const m of body.matchAll(/\bLabel\s+(.{2,60}?):\s*(\d+)\s+Label Batch/g)) {
+    const to = m[1]!.trim();
+    const n = Number(m[2]);
+    shipments.push({
+      title: n > 1 ? `${n} labels to ${to}` : `Label to ${to}`,
+      merchant: to,
+      direction: "outbound",
+      status: "label_created",
+      statusText: "Label purchased",
+      confidence: "low",
+    });
+  }
+  return { kind: "merchant", parser: "pirateship-receipt", shipments, final: true };
+}
+
+/** Amazon shows the recipient as "Dan - RICHMOND, KY". Someone else's name means a gift. */
+function recipientIsSomeoneElse(body: string, ownerName?: string): boolean {
+  const first = ownerName?.trim().split(/\s+/)[0]?.toLowerCase();
+  if (!first) return false;
+  const m = /\b([A-Z][a-zA-Z'-]+) - [A-Z][A-Z .'-]+, [A-Z]{2}\b/.exec(body);
+  return !!m && m[1]!.toLowerCase() !== first;
+}
+
+export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseResult {
   const body = bodyText(email);
   const from = email.fromAddress.toLowerCase();
 
@@ -280,11 +323,23 @@ export function parseEmail(email: InboundEmail): ParseResult {
     return { kind: "gmail_verification", parser: "gmail", verification: { code, link, forwarder }, shipments: [] };
   }
 
-  const candidates = findTrackingNumbers(body, email.html ?? "");
+  const receipt = pirateShipReceipt(email, body);
+  if (receipt) return receipt;
+
+  // Some senders (USPS Informed Delivery) keep tracking numbers only in the HTML part.
+  const htmlText = email.html ? htmlToText(email.html) : "";
+  const scanText = htmlText && htmlText !== body ? `${body}\n${htmlText}` : body;
+  const candidates = findTrackingNumbers(scanText, email.html ?? "");
   const head = `${email.subject}\n${body.slice(0, 1500)}`;
-  const { status, text: statusText } = statusFromText(head);
+  // The subject is the sender's own summary, so it wins over body text.
+  const fromSubject = statusFromText(email.subject);
+  const { status, text: statusText } = fromSubject.status ? fromSubject : statusFromText(head);
   const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, email.receivedAt);
-  const { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
+  let { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
+  if (direction === "inbound" && recipientIsSomeoneElse(body, opts.ownerName)) {
+    direction = "outbound";
+    category = "gift";
+  }
 
   const carrierSender = CARRIER_SENDERS.find(([re]) => re.test(from))?.[1];
   if (carrierSender) {

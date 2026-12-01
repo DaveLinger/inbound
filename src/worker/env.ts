@@ -5,6 +5,8 @@ export interface Env {
   APP_PASSWORD?: string;
   INGEST_ADDRESS?: string;
   FORWARDER?: string;
+  /** The user's name; helps spot gifts shipping to someone else. */
+  OWNER_NAME?: string;
   ANTHROPIC_API_KEY?: string;
   FEDEX_CLIENT_ID?: string;
   FEDEX_CLIENT_SECRET?: string;

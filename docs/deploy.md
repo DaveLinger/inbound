@@ -23,6 +23,7 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
    npx wrangler secret put APP_PASSWORD
    npx wrangler secret put INGEST_ADDRESS     # a private address
    npx wrangler secret put FORWARDER          # the Gmail address that forwards
+   npx wrangler secret put OWNER_NAME         # your name; spots gifts shipping to someone else
    npx wrangler secret put FEDEX_CLIENT_ID
    npx wrangler secret put FEDEX_CLIENT_SECRET
    npx wrangler secret put USPS_CLIENT_ID
@@ -58,7 +59,7 @@ Save any email as `.eml` (Gmail: ⋮ → *Download message*) and replay it:
 curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<worker-url>/api/ingest?dry_run=1"
 ```
 
-Leave off `?dry_run=1` to save the result for real.
+Leave off `?dry_run=1` to save the result for real. Locally, `npm run parse -- message.eml` runs the same parser, and `node src/cli/peek-email.ts message.eml "regex"` shows the text the parser sees.
 
 ## Local development
 

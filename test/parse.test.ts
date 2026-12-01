@@ -159,3 +159,81 @@ test("poll cadence", () => {
   assert.equal(nextPollDelay("in_transit", "2026-12-07", created, now), 3 * 60 * 60_000);
   assert.equal(nextPollDelay("in_transit", null, "2026-10-01T00:00:00Z", now), null);
 });
+
+// Regressions from the first pass over real forwarded mail (2026-12-01).
+
+test("prices with long decimals are not tracking numbers", () => {
+  assert.deepEqual(findTrackingNumbers("Total 27.549999999999997 USD", ""), []);
+});
+
+test("progress bars and future tense don't mean delivered", () => {
+  const amazon = parseEmail(
+    email({
+      fromAddress: "shipment-tracking@amazon.com",
+      fromName: "Amazon.com",
+      subject: "Shipped 1 item: Power Strips",
+      text: "Your package was shipped! Ordered Shipped Out for delivery Delivered Arriving Saturday Dave - FAIRMONT, WV Order # 113-3208274-7516238",
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  const s = amazon.shipments[0]!;
+  assert.equal(s.status, "in_transit");
+  assert.equal(s.title, "Power Strips");
+  assert.equal(s.direction, "inbound");
+  const later = parseEmail(
+    email({ subject: "🚚 Your order has shipped!", text: "Your order is on the way. You'll receive another update when it's been delivered. FedEx 327439719584" }),
+  );
+  assert.equal(later.shipments[0]?.status, "in_transit");
+  assert.equal(later.shipments[0]?.title, "Example Store");
+});
+
+test("an order shipping to someone else is an outbound gift", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "shipment-tracking@amazon.com",
+      subject: "Shipped 1 item: Electronics",
+      text: "Your package was shipped! Arriving Saturday Dan - RICHMOND, KY Order # 113-8079510-5593046",
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  assert.equal(r.shipments[0]?.direction, "outbound");
+  assert.equal(r.shipments[0]?.category, "gift");
+});
+
+test("tracking numbers that only appear in the HTML part", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "USPSInformeddelivery@email.informeddelivery.usps.com",
+      subject: "Your Daily Digest for Tue, 12/1 is ready to view",
+      text: "You have 1 inbound package(s) arriving soon. View images at the link below.",
+      html: "<table><tr><td>Package</td><td>9200969970001793158719</td></tr></table>",
+    }),
+  );
+  assert.deepEqual(r.shipments.map((s) => s.trackingNumber), ["9200969970001793158719"]);
+});
+
+test("Pirate Ship: receipts are outbound labels, seller notices are inbound", () => {
+  const receipt = parseEmail(
+    email({
+      fromAddress: "support@pirateship.com",
+      fromName: "Pirate Ship",
+      subject: "Receipt for $8.82 payment to Pirate Ship",
+      text: "Date Type Description Total Balance Monday, 11/30/26 3:33 PM EST Label Pat Example: 1 Label Batch -$8.82 -$8.82",
+    }),
+  );
+  assert.equal(receipt.final, true);
+  assert.deepEqual(
+    receipt.shipments.map((s) => [s.title, s.merchant, s.direction, s.status]),
+    [["Label to Pat Example", "Pat Example", "outbound", "label_created"]],
+  );
+  const notice = parseEmail(
+    email({
+      fromAddress: "ship@pirateship.com",
+      fromName: "Some Seller",
+      subject: "Your shipment is on its way!",
+      text: "Dear Dave, your package will ship on 11/09/26 via UPS Ground. Track: 1ZCF88J90351794276",
+    }),
+  );
+  assert.equal(notice.shipments[0]?.direction, "inbound");
+  assert.equal(notice.shipments[0]?.merchant, "Some Seller");
+});

@@ -38,7 +38,8 @@ const SYSTEM = `You extract package-tracking facts from emails that a user forwa
 
 Rules:
 - One entry per physical package (per tracking number). An order with no tracking number yet is one entry with tracking_number null.
-- direction is "outbound" when the user is the one sending the package: a return label, a label they bought, something they sold, a warranty/RMA shipment. Otherwise "inbound".
+- direction is "outbound" when the user is the one sending the package: a return label, a label they bought, something they sold, a warranty/RMA shipment, or an order the user bought that ships to someone else (a gift: category "gift"). Otherwise "inbound".
+- Label services (Pirate Ship, Shippo) also email buyers on a seller's behalf ("Your shipment is on its way!", addressed to the user): those are inbound, and merchant is the seller's name.
 - category says why the user is SENDING a package: return, sale (they sold it), gift, warranty, personal. For inbound packages it is null, except "gift" (a gift to the user) or "warranty" (a replacement part). A store's sale or discount is not "sale".
 - item_name should describe the item, not the store ("Logitech MX Master 3S", not "Amazon order"). Keep it under 60 characters. Use null rather than guessing.
 - Only report tracking numbers that literally appear in the email.
@@ -51,6 +52,7 @@ export async function extractWithClaude(
   client: Anthropic,
   email: InboundEmail,
   hints: ParseResult,
+  ownerName?: string,
 ): Promise<ClaudeExtraction | null> {
   let body = bodyText(email);
   let truncatedNote = "";
@@ -69,6 +71,7 @@ export async function extractWithClaude(
       {
         role: "user",
         content:
+          (ownerName ? `The user is ${ownerName}.\n` : "") +
           `Received: ${email.receivedAt.toISOString()}\n` +
           `From: ${email.fromName} <${email.fromAddress}>\n` +
           `Subject: ${email.subject}\n` +
@@ -95,7 +98,8 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
     let n = a.tracking_number ? normalizeTrackingNumber(a.tracking_number) : undefined;
     const carrier = n ? detectCarriers(n).find((c) => passesChecksum(c, n!)) : undefined;
     if (n && (!haystack.includes(n) || !carrier)) n = undefined; // not verifiable: drop the number
-    const prev = n ? byNumber.get(n) : undefined;
+    // A number-less entry lines up with the rules' number-less placeholder, if any.
+    const prev = n ? byNumber.get(n) : base.shipments.find((s) => !s.trackingNumber);
     if (n) byNumber.delete(n);
 
     out.push({
@@ -104,10 +108,13 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
       title: a.item_name ?? prev?.title ?? a.merchant ?? undefined,
       merchant: a.merchant ?? prev?.merchant,
       orderNumber: a.order_number ?? prev?.orderNumber,
-      direction: a.direction,
+      // A gift the rules spotted (shipping to someone else) stays a gift.
+      direction: prev?.category === "gift" ? "outbound" : a.direction,
       // Inbound packages only carry "gift" or "warranty"; return/sale describe things the user ships.
       category:
-        a.direction === "inbound" && a.category !== "gift" && a.category !== "warranty"
+        prev?.category === "gift"
+          ? "gift"
+          : a.direction === "inbound" && a.category !== "gift" && a.category !== "warranty"
           ? undefined
           : (a.category ?? prev?.category),
       status: prev?.status ?? a.status ?? undefined,
