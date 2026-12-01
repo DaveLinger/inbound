@@ -1,0 +1,232 @@
+<div align="center">
+
+# 📦 Inbound
+
+**Forward the email. Inbound tracks the package.**
+
+A self-hosted package tracker, built to replace Junecloud's Deliveries.
+Forward a shipping email (or let a Gmail filter do it) and Inbound pulls out the item, the carrier and
+the tracking number, polls the carrier until it's delivered, and shows everything coming to you, and
+everything you've sent, in one color-coded list.
+
+![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
+![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
+![Tests](https://img.shields.io/badge/tests-28-brightgreen)
+![Status](https://img.shields.io/badge/status-live%20(FedEx%20%2B%20email)-yellow)
+
+[Design principles](#design-principles) · [How it works](#how-it-works) · [What it understands](#what-it-understands) ·
+[The app](#the-app) · [Quick start](#quick-start) · [Testing](#testing) · [Status](#status) ·
+[**Build plan →**](PLAN.md)
+
+</div>
+
+---
+
+## Design principles
+
+### 1. The cheapest path that works
+
+Every email climbs a ladder and stops at the first rung that can handle it:
+
+| Rung | What runs | Cost | Used for |
+| --- | --- | --- | --- |
+| **1. Code only** | Pattern rules in [`parse.ts`](src/ingest/parse.ts) | **$0**, instant | Tracking numbers (check digits verified), carriers, status words, carrier notices, Pirate Ship receipts and notices, gifts shipping to someone else, Gmail's forwarding confirmation |
+| **2. Claude Haiku** | One small call per email ([`llm.ts`](src/ingest/llm.ts)) | Well under a cent | What rules can't read reliably: the item name, the store, return vs. sale vs. gift, order numbers, "arrives Thursday" |
+| **3. Carrier APIs** | UPS, FedEx and USPS directly | **$0** | Live status, events, ETA and delivery window |
+| **4. 17TRACK** | Fallback aggregator, free credits only | 1 of 200 free credits per new number | Numbers a carrier won't serve yet. Never used for history, never on a paid plan |
+
+Claude never invents a tracking number: one it reports is kept only if it appears in the email and
+passes the carrier's check digit. Without an Anthropic key, Inbound runs on rules alone.
+
+### 2. Polls like it's paying for it
+
+Polling adapts to the package: every 6 hours with only a label, 3 hours in transit, hourly the day it's
+due, every 20 minutes out for delivery, and never again once delivered. History is free: imported and
+archived packages are **never polled**; each is looked up once, when you first open it, through the free
+carrier APIs only.
+
+### 3. Built for both directions
+
+Outgoing packages are first-class: return labels, things you sold, gifts shipped straight to someone
+else, Pirate Ship labels. They get their own color, a mirrored layout, and an **outgoing** tag, and
+their ETA means "arrives at the recipient".
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    G["📧 Gmail<br/><small>filter forwards shipping mail</small>"] --> E["✉️ Cloudflare Email Routing<br/><small>pkg-…@track.your.domain</small>"]
+    E --> W["⚙️ Inbound Worker<br/><small>email · API · web UI · cron</small>"]
+    W --> R{"Parse<br/><small>rules first</small>"}
+    R -- "item, store, direction" --> H["🤖 Claude Haiku<br/><small>optional · cents</small>"]
+    R --> DB[("🗄️ D1<br/><small>shipments · events · emails</small>")]
+    H --> DB
+    C["⏱️ Cron · every 15 min"] --> P{"Poll what's due"}
+    P --> UPS["🟫 UPS"]
+    P --> FX["🟪 FedEx"]
+    P --> US["🟦 USPS"]
+    P -. "carrier refuses" .-> T["🛰️ 17TRACK<br/><small>free credits</small>"]
+    UPS & FX & US & T --> DB
+    C --> A["🗃️ Auto-archive<br/><small>3 days after delivery</small>"]
+    DB --> UI["🖥️ Web app<br/><small>inbound.linger.dev</small>"]
+    D["📥 Deliveries export"] --> UI
+```
+
+1. **A Gmail filter** forwards shipping mail to a private address on Cloudflare Email Routing.
+2. **The Worker** checks it came from your forwarder, stores it, and parses it: rules first, Claude
+   Haiku for the parts rules can't read.
+3. **New packages** are created; emails about known numbers or orders update them instead. A Pirate
+   Ship receipt (no number yet) is joined up with the tracking email that follows.
+4. **The cron** polls whatever is due, archives what was delivered more than three days ago, and the
+   web app shows the result.
+
+---
+
+## What it understands
+
+**Shipping emails**
+
+| Email | What happens |
+| --- | --- |
+| *"Your order has shipped"* from a store, with a tracking link | 📦 New package, named for the item ("Magna-Tiles Combo 62 Piece Set", not "Your order") |
+| UPS / FedEx / USPS notices, Informed Delivery | 🔄 Updates the package it's about, or creates it |
+| Amazon *"Shipped 1 item"* (no tracking number) | 🧾 Held by order number until a later email supplies one |
+| An order shipping to *Rhoda - PORTLAND, OR* | 🎁 Outgoing gift, recipient Rhoda (anyone who isn't `OWNER_NAME`) |
+| A return label | ↩️ Outgoing, category **return** |
+| Pirate Ship receipt *"Label Rhoda: 1 Label Batch"* | 🏷️ Outgoing "Label to Rhoda", waiting for its number |
+| Pirate Ship tracking email BCC'd to you | 🔗 Attaches the number to that label |
+| Pirate Ship *"Your shipment is on its way"* from a seller | 📦 Incoming, from that seller |
+| Gmail's forwarding confirmation | 🔑 The code and confirm link show in the **Emails** tab |
+| Newsletters, receipts for services, prices that look like numbers | 🚫 Ignored |
+
+**Your Deliveries history**
+
+| In the export | What happens |
+| --- | --- |
+| Archived packages (most of them) | 🗃️ Into the **Archive** tab, never polled, looked up once when opened |
+| Delivered (checkmark icon, *"Delivered, In/At Mailbox: FAIRMONT, WV"*) | ✅ Delivered, with the time and place |
+| Amazon order entries | 🧾 Order number and real item name, stored as history |
+| The same number added twice | 🔀 Merged: your typed name wins over the email subject |
+| Stray emails with no number | 🚫 Left out |
+| A reused number the carrier now uses for someone else's package | 🛡️ Your history is kept, not overwritten |
+
+---
+
+## The app
+
+The web app is the interim client until the native Mac and iPhone apps (Phase 4).
+
+| | |
+| --- | --- |
+| 🎨 **Color says carrier** | UPS brown, FedEx purple, USPS blue; everything **outgoing is green** and right-aligned, like a sent message |
+| 📈 **Rows fill as packages travel** | Elapsed time from the first scan to the ETA. In transit tops out at 85%, out for delivery is 90%, and a late package never passes that: only delivered is 100%. No ETA, no fill |
+| 🗓️ **Human dates** | "Arriving Monday · 11:20 AM – 3:20 PM", "checked 24 min ago" (exact time on hover), events grouped by day with only the newest at full strength |
+| ✅ **Mark delivered archives** | Hand-marked packages go straight to the Archive; carrier-delivered ones follow after three days |
+| ✏️ **Edit in place** | Name, direction, category, store or recipient, ETA, carrier and tracking number; Esc cancels, Delete asks twice |
+| 🔗 **View on the carrier** | Always there, even before Inbound can track that carrier |
+
+---
+
+## Quick start
+
+> **Requires** Node 24+, a Cloudflare account (free plan) with your domain's DNS on it, and API keys
+> from the carriers you want ([docs/phase0-carrier-setup.md](docs/phase0-carrier-setup.md)).
+
+```sh
+git clone git@github.com:DaveLinger/inbound.git && cd inbound
+npm install
+npx wrangler login
+npx wrangler d1 create inbound          # copy the database_id into wrangler.jsonc
+npm run db:migrate:remote
+npx wrangler secret put APP_PASSWORD     # then INGEST_ADDRESS, FORWARDER, OWNER_NAME, carrier keys…
+npm run deploy
+```
+
+The full walkthrough (secrets, Email Routing, the Gmail filter, 17TRACK, archiving, importing from
+Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
+
+**Try things without deploying:**
+
+```sh
+npm run track -- 327439719584                 # one number through the carrier adapters
+npm run parse -- message.eml                  # an email through the parser (rules + Claude)
+node src/cli/peek-email.ts message.eml "1Z"   # the text the parser actually sees
+npm run dev                                   # local Worker on :8787 with a local D1
+```
+
+Or replay a saved email against the live Worker without saving anything:
+
+```sh
+curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<your-worker>/api/ingest?dry_run=1"
+```
+
+---
+
+## Testing
+
+```sh
+npm test          # node:test, no network
+npm run typecheck
+```
+
+The parser tests are regression cases from real mail: prices that look like tracking numbers,
+progress bars that say "Delivered" before anything was, future tense ("once delivered"), gifts,
+numbers that only appear in the HTML part, Pirate Ship receipts, notices and BCC copies. The import
+tests come from a real 1,609-package Deliveries export, and the 17TRACK tests run against a fake
+`fetch`.
+
+---
+
+## Status
+
+| Piece | State |
+| --- | --- |
+| Worker, D1, cron, web app at `inbound.linger.dev` | ✅ Live |
+| Email intake: Gmail filter → Email Routing → parser | ✅ Live; ~19 of 20 real emails parsed right |
+| FedEx tracking | ✅ Live: events, ETA and delivery window |
+| USPS tracking | ⏳ Keys work, but USPS's 2026 access controls return 403; access request submitted. 17TRACK's USPS activation also requested |
+| UPS tracking | ⏳ Developer app held by UPS; 17TRACK fallback registered but not yet returning data |
+| 17TRACK fallback | ✅ Live on free credits (195 of 200 left); reads cost nothing |
+| Pirate Ship labels (receipt + BCC'd tracking email) | 🧪 Built and tested locally; waiting on a real label |
+| Deliveries import | ✅ Done: 1,524 packages imported from the real export |
+| Auto-archive, Mark delivered → Archive | ✅ Live |
+| Progress fill, redesigned detail panel, in-place editing | ✅ Live |
+| Native Mac + iPhone apps, push notifications | 🔜 Phase 4, after the Apple Developer account |
+| MCP server ("what's arriving today?"), stats, Hubitat hook | 🔜 Next up |
+
+The **[build plan](PLAN.md)** has the research, the reasoning behind each decision, and the roadmap.
+
+---
+
+## Project layout
+
+```text
+inbound/
+├── src/
+│   ├── carriers/          # one adapter per carrier, plus detection
+│   │   ├── ups.ts · fedex.ts · usps.ts   # OAuth + track → normalized events
+│   │   ├── seventeentrack.ts             # free-credit fallback aggregator
+│   │   ├── detect.ts · checksum.ts       # number patterns and check digits
+│   │   └── types.ts                      # TrackingResult, ShipmentStatus
+│   ├── ingest/
+│   │   ├── parse.ts       # rules: numbers, carriers, status, gifts, Pirate Ship
+│   │   ├── llm.ts         # Claude Haiku extraction + merge (rules win on facts)
+│   │   └── deliveries-import.ts  # Junecloud Deliveries export → rows
+│   ├── worker/
+│   │   ├── index.ts       # fetch · email · scheduled entry points
+│   │   ├── api.ts         # REST API (Hono), basic auth
+│   │   ├── email.ts       # intake: sender check, parse, create or update
+│   │   ├── poll.ts        # carrier first, 17TRACK fallback, one-time lookups
+│   │   ├── cadence.ts     # how often to poll, by status and ETA
+│   │   ├── db.ts          # D1 queries
+│   │   └── ui.ts          # the web app (one page, no build step)
+│   └── cli/               # track · parse-email · peek-email
+├── migrations/            # D1 schema
+├── test/                  # node:test suites
+├── docs/                  # deploy guide, carrier API setup
+├── PLAN.md                # research notes and build plan
+└── wrangler.jsonc         # Worker, D1 binding, cron, custom domain
+```
