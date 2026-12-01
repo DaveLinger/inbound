@@ -51,6 +51,15 @@ app.get("/api/shipments/:id", async (c) => {
   return c.json({ ...s, events: await getEvents(c.env.DB, s.id), source_email: await getSourceEmail(c.env.DB, s.source_email_id) });
 });
 
+// Live carrier hint for the add form: candidates by number shape, and which one
+// (if any) the check digit confirms.
+app.get("/api/detect", (c) => {
+  const number = normalizeTrackingNumber(c.req.query("n") ?? "");
+  const carriers = number ? detectCarriers(number) : [];
+  const verified = carriers.find((k) => passesChecksum(k, number)) ?? null;
+  return c.json({ number, carriers, verified });
+});
+
 app.post("/api/shipments", async (c) => {
   const body = await c.req.json<Record<string, string | undefined>>();
   const number = body.tracking_number ? normalizeTrackingNumber(body.tracking_number) : undefined;

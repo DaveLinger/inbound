@@ -116,6 +116,17 @@ form.edit button.danger { color: var(--warn); }
 form.edit button.danger.armed { background: var(--warn); color: var(--bg); border-color: transparent; }
 @media (max-width: 560px) { form.edit { grid-template-columns: 1fr; } }
 form.add input, form.add select { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
+form.add .tn { position: relative; display: grid; }
+form.add .tn input { padding-right: 150px; }
+form.add .tn .hint { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.hint { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+.hint:empty { display: none; }
+.hint svg { width: 12px; height: 12px; }
+.hint.ups { background: var(--ups-bg); color: var(--ups); }
+.hint.fedex { background: var(--fedex-bg); color: var(--fedex); }
+.hint.usps { background: var(--usps-bg); color: var(--usps); }
+.hint.maybe { background: var(--other-bg); color: var(--other); }
+.hint.none { color: var(--warn); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .empty { padding: 32px 16px; color: var(--muted); }
@@ -447,17 +458,41 @@ function showEdit(s) {
   };
 }
 
+// Shows which carrier a typed/pasted number belongs to. Check-digit match = solid
+// carrier chip; shape-only match = grey "Looks like"; nothing = "Unknown carrier".
+function watchCarrier(input, hint) {
+  let timer, seq = 0;
+  const show = (cls, html, tip) => { hint.className = "hint " + cls; hint.innerHTML = html; hint.title = tip || ""; };
+  input.oninput = () => {
+    clearTimeout(timer);
+    const raw = input.value.trim();
+    if (raw.replace(/[\\s-]/g, "").length < 8) return show("", "");
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const r = await api("/api/detect?n=" + encodeURIComponent(raw));
+        if (mine !== seq) return;
+        const names = r.carriers.map((k) => CARRIER_NAME[k] || k);
+        if (r.verified) show(r.verified, icon("check") + esc(CARRIER_NAME[r.verified]), "Check digit matches " + CARRIER_NAME[r.verified]);
+        else if (names.length) show("maybe", "Looks like " + esc(names.join(" or ")), "Number format matches, but the check digit doesn't confirm it");
+        else show("none", "Unknown carrier", "Doesn't match a UPS, FedEx or USPS format");
+      } catch { show("", ""); }
+    }, 200);
+  };
+}
+
 function showAdd() {
   editing = false; selected = null; renderList(); $("#detail").className = "";
   $("#detail").innerHTML = "<h2>Add a package</h2>" +
     '<form class="add" id="addForm">' +
-    '<input name="tracking_number" placeholder="Tracking number" autocomplete="off">' +
+    '<div class="tn"><input name="tracking_number" placeholder="Tracking number" autocomplete="off"><span class="hint" id="tnHint"></span></div>' +
     '<input name="title" placeholder="Name (e.g. Drill bits)">' +
     '<select name="direction"><option value="inbound">Coming to me</option><option value="outbound">Sent by me</option></select>' +
     '<select name="category"><option value="">Category (optional)</option><option>return</option><option>sale</option><option>gift</option><option>warranty</option><option>personal</option><option>other</option></select>' +
     '<button class="primary">Add</button><p class="err" id="addErr"></p></form>' +
     '<h2>Import from Deliveries</h2><p class="muted">Choose a .deliveries export. Archived packages are stored as history and only looked up when you open one; re-importing the same file skips packages already here.</p>' +
     '<input type="file" id="importFile" accept=".deliveries,application/json"><p id="importMsg"></p>';
+  watchCarrier($("#addForm").elements.tracking_number, $("#tnHint"));
   $("#addForm").onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target)); if (!body.category) delete body.category;
