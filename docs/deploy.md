@@ -34,7 +34,9 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
    ```bash
    npm run deploy
    ```
-   Wrangler prints the Worker URL (`https://inbound.<account>.workers.dev`). Open it and sign in with any username and `APP_PASSWORD`.
+   It's served at **https://inbound.linger.dev** (a Workers custom domain, set in `wrangler.jsonc`). Sign in with any username and `APP_PASSWORD`.
+
+   Cron triggers need the account to have a `workers.dev` subdomain even though Inbound doesn't use it. If deploy says *"You need a workers.dev subdomain"*, open **Workers & Pages** in the Cloudflare dashboard once (that creates one), then run `npm run deploy` again.
 
 ## Email intake
 

@@ -4,6 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-15",
   "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [{ "pattern": "inbound.linger.dev", "custom_domain": true }],
   "triggers": {
     // The poller runs every 15 min and only refreshes shipments that are due.
     "crons": ["*/15 * * * *"]
@@ -12,8 +14,7 @@
     {
       "binding": "DB",
       "database_name": "inbound",
-      // Filled in after `npx wrangler d1 create inbound`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "91c0c21f-49ea-4228-a2a4-b112f6af0c6c",
       "migrations_dir": "migrations"
     }
   ],

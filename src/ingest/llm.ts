@@ -39,6 +39,7 @@ const SYSTEM = `You extract package-tracking facts from emails that a user forwa
 Rules:
 - One entry per physical package (per tracking number). An order with no tracking number yet is one entry with tracking_number null.
 - direction is "outbound" when the user is the one sending the package: a return label, a label they bought, something they sold, a warranty/RMA shipment. Otherwise "inbound".
+- category says why the user is SENDING a package: return, sale (they sold it), gift, warranty, personal. For inbound packages it is null, except "gift" (a gift to the user) or "warranty" (a replacement part). A store's sale or discount is not "sale".
 - item_name should describe the item, not the store ("Logitech MX Master 3S", not "Amazon order"). Keep it under 60 characters. Use null rather than guessing.
 - Only report tracking numbers that literally appear in the email.
 - Dates: the email's received date is given; resolve relative dates ("Thursday", "tomorrow") against it.
@@ -104,7 +105,11 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
       merchant: a.merchant ?? prev?.merchant,
       orderNumber: a.order_number ?? prev?.orderNumber,
       direction: a.direction,
-      category: a.category ?? prev?.category,
+      // Inbound packages only carry "gift" or "warranty"; return/sale describe things the user ships.
+      category:
+        a.direction === "inbound" && a.category !== "gift" && a.category !== "warranty"
+          ? undefined
+          : (a.category ?? prev?.category),
       status: prev?.status ?? a.status ?? undefined,
       statusText: prev?.statusText,
       etaDate: prev?.etaDate ?? (a.eta_date && /^\d{4}-\d{2}-\d{2}$/.test(a.eta_date) ? a.eta_date : undefined),
