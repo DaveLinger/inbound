@@ -195,7 +195,7 @@ tests come from a real 1,609-package Deliveries export, and the 17TRACK tests ru
 | Auto-archive, Mark delivered → Archive | ✅ Live |
 | Progress fill, redesigned detail panel, in-place editing | ✅ Live |
 | Native Mac + iPhone apps, push notifications | 🔜 Phase 4, after the Apple Developer account |
-| MCP server ("what's arriving today?"), stats, Hubitat hook | 🔜 Next up |
+| MCP server ("what's arriving today?"), stats from the imported history | 🔜 Next up |
 
 The **[build plan](PLAN.md)** has the research, the reasoning behind each decision, and the roadmap.
 
