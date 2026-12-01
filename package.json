@@ -1,0 +1,17 @@
+{
+  "name": "inbound",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "track": "node --env-file-if-exists=.env src/cli/track.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "5.9"
+  }
+}
