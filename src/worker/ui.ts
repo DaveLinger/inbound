@@ -338,7 +338,7 @@ async function showDetail(id) {
 
 async function act(s, a) {
   try {
-    if (a === "delivered") await api("/api/shipments/" + s.id + "/delivered", { method: "POST" });
+    if (a === "delivered") { await api("/api/shipments/" + s.id + "/delivered", { method: "POST" }); selected = null; $("#detail").className = ""; $("#detail").innerHTML = '<p class="muted">Marked delivered and moved to the Archive.</p>'; }
     if (a === "refresh") await api("/api/shipments/" + s.id + "/refresh", { method: "POST" });
     if (a === "archive") { await api("/api/shipments/" + s.id + "/archive", { method: "POST" }); selected = null; $("#detail").innerHTML = '<p class="muted">Archived.</p>'; }
     if (a === "edit") return showEdit(s);

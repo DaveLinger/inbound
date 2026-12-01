@@ -115,6 +115,8 @@ app.post("/api/shipments/:id/delivered", async (c) => {
     status_text: "Marked delivered",
     delivered_at: new Date().toISOString(),
     next_poll_at: null,
+    // Marking it by hand means it's done: straight to the Archive tab.
+    archived_at: new Date().toISOString(),
   });
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
 });
