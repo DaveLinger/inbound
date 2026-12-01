@@ -286,7 +286,15 @@ function shipperFromBody(body: string): string | undefined {
  * that one is kept whole, since its query string may be what lets it open without signing in.
  */
 export function amazonTrackUrl(text: string): string | undefined {
-  const raw = text.replace(/&amp;/g, "&");
+  // Plain-text bodies can wrap a long <link> across lines.
+  let raw = text.replace(/&amp;/g, "&").replace(/<https?:[^>]*>/g, (m) => m.replace(/\s+/g, ""));
+  // Amazon's mail wraps every link in a gp/r.html redirect with the real destination in U=.
+  for (const m of raw.matchAll(/https:\/\/www\.amazon\.com\/gp\/r\.html\?[^\s"'<>)]+/gi)) {
+    try {
+      const dest = new URL(m[0]).searchParams.get("U");
+      if (dest) raw += `\n${dest}`;
+    } catch { /* not a URL after all */ }
+  }
   const pt = /https:\/\/www\.amazon\.com\/progress-tracker\/package[^\s"'<>)]*/i.exec(raw)?.[0];
   if (pt) {
     const q = new URL(pt).searchParams;
@@ -297,6 +305,17 @@ export function amazonTrackUrl(text: string): string | undefined {
     }
   }
   return /https:\/\/track\.amazon\.com\/tracking\/[^\s"'<>)]+/i.exec(raw)?.[0];
+}
+
+/**
+ * The date relative words like "today" refer to. A message you forward by hand arrives days
+ * later, so its "Arriving today" means the day of the original, named in the forwarded header.
+ */
+export function referenceDate(email: Pick<InboundEmail, "text" | "receivedAt">): Date {
+  const m = /-{5,}\s*Forwarded message\s*-{5,}[\s\S]{0,400}?^Date:\s*([^\n]+)$/im.exec(email.text ?? "");
+  if (!m) return email.receivedAt;
+  const d = new Date((m[1] ?? "").replace(/\s+at\s+/i, " ").trim());
+  return !isNaN(d.getTime()) && d.getTime() < email.receivedAt.getTime() ? d : email.receivedAt;
 }
 
 /** The shipmentId in an Amazon progress-tracker URL, if any. */
@@ -392,7 +411,7 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   // The subject is the sender's own summary, so it wins over body text.
   const fromSubject = statusFromText(email.subject);
   const { status, text: statusText } = fromSubject.status ? fromSubject : statusFromText(head);
-  const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, email.receivedAt);
+  const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, referenceDate(email));
   let { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
   if (direction === "inbound" && recipientIsSomeoneElse(body, opts.ownerName)) {
     direction = "outbound";

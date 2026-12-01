@@ -139,21 +139,25 @@ export async function findByTracking(db: D1Database, trackingNumber: string): Pr
   return db.prepare("SELECT * FROM shipments WHERE tracking_number = ?").bind(trackingNumber).first<Shipment>();
 }
 
-/** Number-less entries (Amazon orders, label receipts) are matched by order number instead. */
 /**
  * Number-less entries matched by order number. One Amazon order can ship in several boxes, each
  * with its own shipmentId: an email naming a shipmentId matches the entry with that id, or an
  * entry that has none yet (from the "Ordered" email), but never a different shipment of the order.
  */
 export async function findByOrderNumber(db: D1Database, orderNumber: string, shipmentId?: string): Promise<Shipment | null> {
-  const rows = (
+  const all = (
     await db
-      .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL AND archived_at IS NULL ORDER BY created_at")
+      .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL ORDER BY created_at")
       .bind(orderNumber)
       .all<Shipment>()
   ).results;
+  // The same shipmentId is the same box even once archived (a late or hand-forwarded email);
+  // looser matches only consider packages still in the list.
+  const exact = shipmentId ? all.find((r) => amazonShipmentId(r.carrier_url) === shipmentId) : undefined;
+  if (exact) return exact;
+  const rows = all.filter((r) => !r.archived_at);
   if (!shipmentId) return rows[0] ?? null;
-  return rows.find((r) => amazonShipmentId(r.carrier_url) === shipmentId) ?? rows.find((r) => !amazonShipmentId(r.carrier_url)) ?? null;
+  return rows.find((r) => !amazonShipmentId(r.carrier_url)) ?? null;
 }
 
 /**

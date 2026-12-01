@@ -6,7 +6,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { passesChecksum } from "../carriers/checksum.ts";
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
-import { bodyText, type InboundEmail, type ParseResult, type ParsedShipment } from "./parse.ts";
+import { bodyText, referenceDate, type InboundEmail, type ParseResult, type ParsedShipment } from "./parse.ts";
 
 const MODEL = "claude-haiku-5-5";
 // Merchant emails are mostly boilerplate after the first few screens. 40k chars
@@ -73,6 +73,9 @@ export async function extractWithClaude(
         content:
           (ownerName ? `The user is ${ownerName}.\n` : "") +
           `Received: ${email.receivedAt.toISOString()}\n` +
+          (referenceDate(email) !== email.receivedAt
+            ? `Forwarded by hand; the original was sent ${referenceDate(email).toISOString()}. Read "today"/"tomorrow" against that date.\n`
+            : "") +
           `From: ${email.fromName} <${email.fromAddress}>\n` +
           `Subject: ${email.subject}\n` +
           (hintNumbers.length ? `Tracking numbers found by pattern matching: ${hintNumbers.join(", ")}\n` : "") +

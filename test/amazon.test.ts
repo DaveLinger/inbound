@@ -1,7 +1,7 @@
 // Amazon tracking links from emails, and the native apps' client-update payloads.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amazonShipmentId, amazonTrackUrl, parseEmail, type InboundEmail } from "../src/ingest/parse.ts";
+import { amazonShipmentId, amazonTrackUrl, parseEmail, referenceDate, type InboundEmail } from "../src/ingest/parse.ts";
 import { parseClientUpdate, titleFromItems } from "../src/worker/client-update.ts";
 
 const email = (p: Partial<InboundEmail>): InboundEmail => ({
@@ -59,6 +59,28 @@ test("a shipped email carries its track link; other senders' links are ignored",
   assert.match(fwd.shipments[0]?.trackUrl ?? "", /shipmentId=NffL3n890/);
   const other = parseEmail(email({ fromAddress: "store@example.com", fromName: "Store", subject: "Your order has shipped", text: SHIPPED }));
   assert.equal(other.shipments[0]?.trackUrl, undefined);
+});
+
+test("a hand-forwarded Amazon email: redirect links unwrap, and today means the original's day", () => {
+  const dest = "https://www.amazon.com/progress-tracker/package?_encoding=UTF8&orderId=113-9045958-3058633&packageIndex=0&shipmentId=Nt0W9TdcS&vt=NOTIFICATIONS";
+  const wrapped = `https://www.amazon.com/gp/r.html?C=2C6&K=3AI&U=${encodeURIComponent(dest)}&H=1YN`;
+  const text = [
+    "Dave", "", "---------- Forwarded message ---------",
+    "From: Amazon.com <shipment-tracking@amazon.com>",
+    "Date: Tue, Nov 24, 2026 at 12:40 AM",
+    "Subject: Shipped 1 item: Household Supplies", "",
+    "Arriving today", "1 item: Household Supplies", "Order # 113-9045958-3058633",
+    // Gmail's plain text can break a long link across lines.
+    `Track package <${wrapped.slice(0, 60)}\n${wrapped.slice(60)}>`,
+  ].join("\n");
+  const fwd = email({
+    envelopeFrom: "dave@example.com", fromAddress: "dave@example.com", fromName: "Dave",
+    subject: "Fwd: Shipped 1 item: Household Supplies", text, receivedAt: new Date("2026-12-01T22:09:45Z"),
+  });
+  assert.equal(referenceDate(fwd).toISOString().slice(0, 10), "2026-11-24");
+  const s = parseEmail(fwd).shipments[0];
+  assert.equal(s.trackUrl, "https://www.amazon.com/progress-tracker/package?orderId=113-9045958-3058633&shipmentId=Nt0W9TdcS&packageIndex=0");
+  assert.equal(s.etaDate, "2026-11-24");
 });
 
 test("client updates: a full Amazon reading", () => {
