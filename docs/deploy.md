@@ -14,7 +14,7 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
    ```bash
    npx wrangler d1 create inbound
    ```
-3. **Create the tables**:
+3. **Create the tables** (re-run after pulling new files in `migrations/`):
    ```bash
    npm run db:migrate:remote
    ```
@@ -31,6 +31,12 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
    npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Claude parsing
    ```
    Add `UPS_CLIENT_ID` / `UPS_CLIENT_SECRET` once UPS approves the app.
+
+   **Optional 17TRACK fallback:** for numbers a carrier API won't serve (UPS with no credentials, USPS's 403 access controls). Create an account at [api.17track.net](https://api.17track.net), copy the security key from the dashboard settings, then:
+   ```bash
+   npx wrangler secret put SEVENTEEN_TRACK_KEY
+   ```
+   Each number Inbound hands to 17TRACK spends one credit (new accounts get 200, once). Only undelivered packages under 30 days old that the carrier refused are sent there. Check the balance at `/api/17track/quota`.
 5. **Deploy**:
    ```bash
    npm run deploy

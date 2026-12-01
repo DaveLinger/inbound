@@ -14,4 +14,6 @@ export interface Env {
   UPS_CLIENT_SECRET?: string;
   USPS_CLIENT_ID?: string;
   USPS_CLIENT_SECRET?: string;
+  /** 17TRACK API key: fallback tracking when a carrier API is unavailable. */
+  SEVENTEEN_TRACK_KEY?: string;
 }

@@ -29,6 +29,8 @@ export interface Shipment {
   next_poll_at: string | null;
   last_polled_at: string | null;
   last_poll_error: string | null;
+  /** "17track" once registered there as a fallback. */
+  aggregator: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -101,6 +103,10 @@ export async function attachTrackingNumber(db: D1Database, id: string, carrier: 
     .bind(trackingNumber, carrier, now(), now(), id)
     .run();
   return getShipment(db, id);
+}
+
+export async function setAggregator(db: D1Database, id: string, aggregator: string | null) {
+  await db.prepare("UPDATE shipments SET aggregator = ?, updated_at = ? WHERE id = ?").bind(aggregator, now(), id).run();
 }
 
 export async function getEvents(db: D1Database, shipmentId: string): Promise<EventRow[]> {

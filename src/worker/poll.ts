@@ -1,7 +1,15 @@
-// Scheduled carrier polling with an adaptive cadence.
-import { CarrierError, createAdapter, type CarrierEnv, type ShipmentStatus } from "../carriers/index.ts";
+// Scheduled carrier polling with an adaptive cadence. Direct carrier APIs first;
+// 17TRACK only for numbers we can't track directly (its free quota is small).
+import { CarrierError, createAdapter, type CarrierEnv, type CarrierId, type ShipmentStatus } from "../carriers/index.ts";
+import {
+  DAILY_LIMIT,
+  QUOTA_EXHAUSTED,
+  SeventeenTrackError,
+  seventeenTrackFrom,
+  type SeventeenTrack,
+} from "../carriers/seventeentrack.ts";
 import { HOUR, nextPollDelay } from "./cadence.ts";
-import { applyTracking, dueShipments, recordPollError, type Shipment } from "./db.ts";
+import { applyTracking, dueShipments, recordPollError, setAggregator, type Shipment } from "./db.ts";
 
 function at(delay: number | null): string | null {
   return delay === null ? null : new Date(Date.now() + delay).toISOString();
@@ -13,7 +21,43 @@ export interface PollOutcome {
   ok: boolean;
   changed?: boolean;
   status?: ShipmentStatus;
+  via?: "carrier" | "17track";
   error?: string;
+}
+
+/** Worth a 17TRACK credit: still moving and recent. */
+function worthFallback(s: Shipment): boolean {
+  if (s.status === "delivered") return false;
+  return Date.now() - Date.parse(s.created_at) < 30 * 24 * HOUR;
+}
+
+async function viaSeventeen(
+  db: D1Database,
+  agg: SeventeenTrack,
+  s: Shipment & { carrier: CarrierId; tracking_number: string },
+  why: string,
+): Promise<PollOutcome> {
+  const base = { id: s.id, title: s.title, via: "17track" as const };
+  try {
+    if (s.aggregator !== "17track") {
+      await agg.register(s.carrier, s.tracking_number);
+      await setAggregator(db, s.id, "17track");
+    }
+    const r = await agg.track(s.carrier, s.tracking_number);
+    if (!r) {
+      // Registered; 17TRACK fetches from the carrier in the background.
+      await recordPollError(db, s.id, `17TRACK: no data yet (${why})`, at(HOUR));
+      return { ...base, ok: false, error: "17TRACK: no data yet" };
+    }
+    const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
+    return { ...base, ok: true, changed, status: r.status };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const code = err instanceof SeventeenTrackError ? err.code : undefined;
+    const retry = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT ? 24 * HOUR : 2 * HOUR;
+    await recordPollError(db, s.id, `${why}; ${msg}`, at(retry));
+    return { ...base, ok: false, error: msg };
+  }
 }
 
 export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment): Promise<PollOutcome> {
@@ -21,31 +65,38 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment): Pro
     await recordPollError(db, s.id, "no carrier or tracking number", null);
     return { id: s.id, title: s.title, ok: false, error: "no carrier or tracking number" };
   }
+  const t = s as Shipment & { carrier: CarrierId; tracking_number: string };
+  const agg = seventeenTrackFrom(env);
+  if (agg && s.aggregator === "17track") return viaSeventeen(db, agg, t, "registered");
+
   const adapter = createAdapter(s.carrier, env);
   if (!adapter) {
-    // Not configured yet (e.g. UPS awaiting approval). Check again daily.
     const error = `${s.carrier.toUpperCase()} API credentials not configured`;
+    if (agg && worthFallback(s)) return viaSeventeen(db, agg, t, error);
+    // Check again daily (e.g. UPS awaiting approval).
     await recordPollError(db, s.id, error, at(24 * HOUR));
     return { id: s.id, title: s.title, ok: false, error };
   }
   try {
     const r = await adapter.track(s.tracking_number);
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
-    return { id: s.id, title: s.title, ok: true, changed, status: r.status };
+    return { id: s.id, title: s.title, ok: true, changed, status: r.status, via: "carrier" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    // Access denied (e.g. USPS Tracking Access Controls) won't fix itself soon.
     const status = err instanceof CarrierError ? err.httpStatus : undefined;
+    // Access denied (USPS Tracking Access Controls) won't fix itself: use the fallback.
+    // A 404 usually just means "not in the carrier's system yet", so it doesn't spend a credit.
+    if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, agg, t, msg);
     const retry = status === 401 || status === 403 ? 24 * HOUR : status === 404 ? 6 * HOUR : HOUR;
     await recordPollError(db, s.id, msg, at(retry));
-    return { id: s.id, title: s.title, ok: false, error: msg };
+    return { id: s.id, title: s.title, ok: false, error: msg, via: "carrier" };
   }
 }
 
 export async function pollDue(db: D1Database, env: CarrierEnv): Promise<PollOutcome[]> {
   const due = await dueShipments(db);
   const out: PollOutcome[] = [];
-  // Sequential keeps us well inside carrier rate limits; volumes are tiny.
+  // Sequential keeps us inside carrier and 17TRACK (3 req/s) rate limits; volumes are tiny.
   for (const s of due) out.push(await pollOne(db, env, s));
   return out;
 }

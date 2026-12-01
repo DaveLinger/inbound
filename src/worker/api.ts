@@ -13,6 +13,7 @@ import {
   updateShipment,
   type EditableField,
 } from "./db.ts";
+import { seventeenTrackFrom } from "../carriers/seventeentrack.ts";
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { pollDue, pollOne } from "./poll.ts";
@@ -113,6 +114,13 @@ app.delete("/api/shipments/:id", async (c) => {
 app.post("/api/poll", async (c) => c.json(await pollDue(c.env.DB, c.env)));
 
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
+
+/** Remaining 17TRACK credits (each fallback registration spends one). */
+app.get("/api/17track/quota", async (c) => {
+  const agg = seventeenTrackFrom(c.env);
+  if (!agg) return c.json({ error: "SEVENTEEN_TRACK_KEY is not configured" }, 503);
+  return c.json(await agg.quota());
+});
 
 /** Replays a raw .eml (RFC 822) through the ingest pipeline, skipping the sender check. */
 app.post("/api/ingest", async (c) => {
