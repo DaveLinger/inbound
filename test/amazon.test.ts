@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amazonShipmentId, amazonTrackUrl, parseEmail, type InboundEmail } from "../src/ingest/parse.ts";
-import { parseClientUpdate } from "../src/worker/client-update.ts";
+import { parseClientUpdate, titleFromItems } from "../src/worker/client-update.ts";
 
 const email = (p: Partial<InboundEmail>): InboundEmail => ({
   envelopeFrom: "someone+caf_=pkg@gmail.com",
@@ -89,4 +89,35 @@ test("client updates: bad input is refused with reasons", () => {
   assert.ok("errors" in r);
   assert.equal(r.errors.length, 4);
   assert.ok("errors" in parseClientUpdate(null));
+});
+
+test("items: titles come from Amazon's own item names, trimmed at the first separator", () => {
+  const long = "Klein Tools 32500 11-in-1 Multi-Bit Screwdriver / Nut Driver, Impact Rated, 8 Bits";
+  assert.equal(titleFromItems([{ name: long, quantity: 1 }]), "Klein Tools 32500 11-in-1 Multi-Bit Screwdriver / Nut Driver");
+  assert.equal(
+    titleFromItems([{ name: "Amazon Basics AA Batteries (48 Count)", quantity: 2 }, { name: "Scotch Tape", quantity: 1 }]),
+    "2 × Amazon Basics AA Batteries + 1 more",
+  );
+  // A separator too early doesn't leave a useless stub.
+  assert.equal(titleFromItems([{ name: "USB-C, 6ft", quantity: 1 }]), "USB-C, 6ft");
+  assert.equal(titleFromItems([]), undefined);
+});
+
+test("items: validated, and they name the package when no title is sent", () => {
+  const r = parseClientUpdate({
+    source: "amazon",
+    items: [
+      { name: "DEWALT Titanium Drill Bit Set, 21-Piece (DW1361)", quantity: 1, image_url: "https://m.media-amazon.com/images/I/71abc.jpg", asin: "B00005RHPD" },
+      { name: "Gorilla Glue", quantity: "2" },
+    ],
+  });
+  assert.ok("update" in r);
+  assert.equal(r.update.items?.length, 2);
+  assert.equal(r.update.items?.[1]?.quantity, 2);
+  assert.equal(r.update.title, "DEWALT Titanium Drill Bit Set + 1 more");
+  // An explicit title wins.
+  const t = parseClientUpdate({ source: "amazon", title: "Drill bits", items: [{ name: "DEWALT bits" }] });
+  assert.ok("update" in t && t.update.title === "Drill bits");
+  const bad = parseClientUpdate({ source: "amazon", items: [{ name: "x", image_url: "https://evil.example.com/a.jpg" }, { quantity: 1 }, { name: "y", asin: "nope" }] });
+  assert.ok("errors" in bad && bad.errors.length === 3);
 });

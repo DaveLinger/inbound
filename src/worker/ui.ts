@@ -189,6 +189,13 @@ td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 .chart td:not(:first-child), .chart th:not(:first-child) { text-align: right; }
 .hist { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .hist b { color: var(--ink); font-weight: 600; }
+.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.items li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: center; }
+.items img, .items .noimg { width: 36px; height: 36px; border-radius: 6px; object-fit: contain; background: #fff; border: 1px solid var(--line); }
+.items .noimg { display: block; background: var(--other-bg); }
+.items .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.items a { color: inherit; text-decoration: none; }
+.items a:hover { text-decoration: underline; }
 .notice { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--warn); color: var(--ink); border-radius: 12px; padding: 10px 14px; margin: -8px 0 18px; font-size: 14px; }
 .notice .ic { width: 18px; height: 18px; color: var(--warn); flex: none; margin-top: 1px; }
 #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.5; display: none; white-space: nowrap; }
@@ -438,6 +445,7 @@ async function showDetail(id) {
     "</div>" +
     '<dl class="facts">' +
       "<dt>Tracking</dt><dd>" + (s.tracking_number ? '<span class="mono">' + esc(s.tracking_number) + '</span><button class="copy" data-copy="' + esc(s.tracking_number) + '" title="Copy">' + icon("copy") + "</button>" : '<span class="muted">None yet</span>') + "</dd>" +
+      itemsFact(s) +
       "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
       "<dt>Last checked</dt><dd>" + checkedFact(s) + pollNote(s, carrier) + "</dd>" +
       "<dt>Source</dt><dd>" + sourceFact(s) + "</dd>" +
@@ -446,6 +454,19 @@ async function showDetail(id) {
   $("#detail").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.title = "Copied"; b.style.color = "var(--ok)"; } catch {}
   });
+}
+
+// What's in the box, when an app has read it off Amazon's page.
+function itemsFact(s) {
+  let items = [];
+  try { items = JSON.parse(s.items || "[]"); } catch {}
+  if (!Array.isArray(items) || !items.length) return "";
+  return "<dt>" + (items.length === 1 ? "Item" : "Items") + '</dt><dd><ul class="items">' + items.map((it) => {
+    const name = esc(it.name);
+    const label = it.asin ? '<a target="_blank" rel="noopener" href="https://www.amazon.com/dp/' + encodeURIComponent(it.asin) + '" title="' + name + '">' + name + "</a>" : '<span title="' + name + '">' + name + "</span>";
+    return "<li>" + (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\\\'hidden\\\'">' : '<i class="noimg"></i>') +
+      '<div class="nm">' + (it.quantity > 1 ? "<b>" + esc(it.quantity) + " ×</b> " : "") + label + "</div></li>";
+  }).join("") + "</ul></dd>";
 }
 
 // The carrier poll, or for Amazon orders the app's last read of Amazon's page, whichever is newer.

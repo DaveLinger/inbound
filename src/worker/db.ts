@@ -40,6 +40,8 @@ export interface Shipment {
   client_error: string | null;
   /** 1 once you've renamed it, so an app's item name won't overwrite your title. */
   title_locked: number;
+  /** JSON array of { name, quantity, image_url?, asin? } from an app's read of Amazon. */
+  items: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -575,6 +577,7 @@ export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUp
            next_poll_at = CASE WHEN ? IS NOT NULL THEN ? ELSE next_poll_at END,
            carrier_url = CASE WHEN ? IS NOT NULL THEN NULL WHEN ? IS NOT NULL THEN ? ELSE carrier_url END,
            needs_review = CASE WHEN ? IS NOT NULL THEN 0 ELSE needs_review END,
+           items = COALESCE(?, items),
            client_checked_at = ?, client_error = NULL, updated_at = ?
          WHERE id = ?`,
       )
@@ -594,6 +597,7 @@ export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUp
         // A carrier number switches "View on" to the carrier's site; otherwise keep the Amazon page.
         number, u.trackUrl ?? null, u.trackUrl ?? null,
         takeTitle,
+        u.items?.length ? JSON.stringify(u.items) : null,
         ts, ts,
         s.id,
       ),

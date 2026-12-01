@@ -22,6 +22,13 @@ export interface ClientEvent {
   location: string | null;
 }
 
+export interface ClientItem {
+  name: string;
+  quantity: number;
+  image_url?: string; // Amazon's image CDN only
+  asin?: string;
+}
+
 export interface ClientUpdate {
   source: ClientSource;
   error?: ClientError;
@@ -34,8 +41,28 @@ export interface ClientUpdate {
   carrier?: CarrierId;
   trackingNumber?: string;
   trackUrl?: string;
+  /** Everything in this shipment, from the page. Replaces any earlier list. */
+  items?: ClientItem[];
   events: ClientEvent[];
 }
+
+/**
+ * A list-friendly title from the items: the first item's name cut at its first separator
+ * (Amazon names run long: "Klein Tools 32500 Multi-Bit Screwdriver, 11-in-1, ..."), plus
+ * "+ N more" for the rest. Only trims Amazon's own words; the full names stay in the item list.
+ */
+export function titleFromItems(items: ClientItem[]): string | undefined {
+  const first = items[0];
+  if (!first) return undefined;
+  let name = first.name;
+  const cut = /\s(?:[-–—|]\s|\(|\[)|,\s/.exec(name);
+  if (cut && cut.index >= 12) name = name.slice(0, cut.index);
+  if (name.length > 80) name = name.slice(0, 79).replace(/\s+\S*$/, "") + "…";
+  if (first.quantity > 1) name = `${first.quantity} × ${name}`;
+  return items.length > 1 ? `${name} + ${items.length - 1} more` : name;
+}
+
+const IMAGE_HOSTS = /^(m\.media-amazon\.com|images-na\.ssl-images-amazon\.com|images-amazon\.com)$/i;
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 const isoish = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v)) && /^\d{4}-\d{2}-\d{2}T/.test(v);
@@ -91,6 +118,35 @@ export function parseClientUpdate(body: unknown): { update: ClientUpdate } | { e
     try { ok = !!t && new URL(t).protocol === "https:" && /(^|\.)amazon\.com$/i.test(new URL(t).hostname); } catch {}
     if (!ok) errors.push("track_url must be an https amazon.com URL");
     else u.trackUrl = t;
+  }
+
+  if (b.items !== undefined && b.items !== null) {
+    if (!Array.isArray(b.items)) errors.push("items must be an array");
+    else if (b.items.length > 50) errors.push("items: at most 50");
+    else {
+      u.items = [];
+      b.items.forEach((it, i) => {
+        const x = it as Record<string, unknown>;
+        const name = str(x?.name, 300);
+        if (!name) { errors.push(`items[${i}] needs a name`); return; }
+        const q = x.quantity === undefined || x.quantity === null ? 1 : Number(x.quantity);
+        if (!Number.isInteger(q) || q < 1 || q > 999) { errors.push(`items[${i}].quantity must be 1–999`); return; }
+        const item: ClientItem = { name, quantity: q };
+        if (x.image_url !== undefined && x.image_url !== null) {
+          let ok = false;
+          try { const url = new URL(String(x.image_url)); ok = url.protocol === "https:" && IMAGE_HOSTS.test(url.hostname); } catch {}
+          if (!ok) { errors.push(`items[${i}].image_url must be an https Amazon image URL`); return; }
+          item.image_url = String(x.image_url);
+        }
+        if (x.asin !== undefined && x.asin !== null) {
+          if (typeof x.asin !== "string" || !/^[A-Z0-9]{10}$/.test(x.asin)) { errors.push(`items[${i}].asin must be 10 letters or digits`); return; }
+          item.asin = x.asin;
+        }
+        u.items!.push(item);
+      });
+      // No explicit title: name the package after what's in it.
+      if (!u.title && u.items.length) u.title = titleFromItems(u.items);
+    }
   }
 
   if (b.events !== undefined) {

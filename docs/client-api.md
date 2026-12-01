@@ -44,6 +44,10 @@ Load pages one at a time, a few seconds apart, with a small cap per run.
   "tracking_number": null,
   "carrier": null,
   "track_url": "https://www.amazon.com/progress-tracker/package?orderId=…&shipmentId=…&packageIndex=0",
+  "items": [
+    { "name": "DEWALT Titanium Drill Bit Set, 21-Piece, Pilot Point (DW1361)", "quantity": 1, "asin": "B00005RHPD", "image_url": "https://m.media-amazon.com/images/I/….jpg" },
+    { "name": "Gorilla Original Gorilla Glue, 4 Ounce Bottle", "quantity": 2 }
+  ],
   "events": [
     { "timestamp": "2026-12-01T07:12:00-05:00", "status": "out_for_delivery", "description": "Out for delivery", "location": "Fairmont, WV" }
   ]
@@ -61,6 +65,7 @@ Every field except `source` is optional; send what the page showed.
 | `title` | The real item name. Replaces Amazon's category title unless you renamed the package or added it yourself |
 | `tracking_number` + `carrier` | Only if Amazon handed the box to UPS, FedEx or USPS. The number must pass its check digit. Inbound attaches it and looks it up right away, and from then on the carrier poller tracks it. A number already tracked elsewhere is skipped and reported back as `skipped` |
 | `track_url` | https on amazon.com only |
+| `items` | Everything in this shipment, up to 50: `name` (required), `quantity` (1–999, default 1), optional `asin` (10 characters) and `image_url` (https on Amazon's image hosts: `m.media-amazon.com`, `images-na.ssl-images-amazon.com`). Replaces the earlier list. The detail panel shows them with thumbnails, linked to the product page. With no `title`, the package is named after the items: the first name cut at its first `, ` / ` - ` / ` (`, plus "+ N more", e.g. "DEWALT Titanium Drill Bit Set + 1 more". The same rename and added-by-hand rules as `title` apply |
 | `events` | Up to 100: ISO `timestamp`, `description`, optional `status` and `location`. Duplicates are ignored |
 
 If the page couldn't be read, send only `{ "source": "amazon", "error": "<reason>" }`:
