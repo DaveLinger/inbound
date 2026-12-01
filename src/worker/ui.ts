@@ -201,6 +201,11 @@ const ICON = {
 };
 const icon = (n) => '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + "</svg>";
 const CARRIER_NAME = { ups: "UPS", fedex: "FedEx", usps: "USPS" };
+const TRACK_URL = {
+  ups: (n) => "https://www.ups.com/track?tracknum=" + n,
+  fedex: (n) => "https://www.fedex.com/fedextrack/?trknbr=" + n,
+  usps: (n) => "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + n,
+};
 
 function time12(hm) {
   const [h, m] = hm.split(":").map(Number);
@@ -262,6 +267,15 @@ function hero(s) {
   return ["clock", "Delivery date unknown", detail || (s.status === "in_transit" ? "In transit" : "No tracking updates yet")];
 }
 
+/** Expected gaps (no API access yet) read as a note; real failures stay red. */
+function pollNote(s, carrier) {
+  const e = s.last_poll_error;
+  if (!e) return "";
+  if (/credentials not configured|17track|HTTP 40[13]|not authorized/i.test(e))
+    return '<div class="muted small" title="' + esc(e) + '">Live tracking for ' + esc(carrier || "this carrier") + " isn't connected yet. Use View on " + esc(carrier || "carrier") + " for now.</div>";
+  return '<div class="err small">' + esc(e) + "</div>";
+}
+
 const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery: 2, delivered: 3 };
 
 async function showDetail(id) {
@@ -273,6 +287,8 @@ async function showDetail(id) {
   const stage = STAGE[s.status] ?? -1;
   const exc = s.status === "exception" ? " exception" : "";
   const carrier = CARRIER_NAME[s.carrier] || (s.carrier ? s.carrier.toUpperCase() : "");
+  // The carrier's own page works whether or not Inbound can track the number yet.
+  const link = s.carrier_url || (s.tracking_number && TRACK_URL[s.carrier] ? TRACK_URL[s.carrier](encodeURIComponent(s.tracking_number)) : "");
   const etaFact = s.eta_date
     ? esc(new Date(s.eta_date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) +
       (s.eta_window ? " · " + esc(windowText(s.eta_window)) : "") +
@@ -306,13 +322,13 @@ async function showDetail(id) {
       '<button data-act="refresh">' + icon("refresh") + "Refresh</button>" +
       '<button data-act="edit">' + icon("edit") + "Edit</button>" +
       (s.archived_at ? "" : '<button data-act="archive">' + icon("archive") + "Archive</button>") +
-      (s.carrier_url ? '<a target="_blank" rel="noopener" href="' + esc(s.carrier_url) + '">' + icon("external") + "View on " + esc(carrier || "carrier") + "</a>" : "") +
+      (link ? '<a target="_blank" rel="noopener" href="' + esc(link) + '">' + icon("external") + "View on " + esc(carrier || (s.merchant === "Amazon" ? "Amazon" : "carrier")) + "</a>" : "") +
     "</div>" +
     '<dl class="facts">' +
       "<dt>Tracking</dt><dd>" + (s.tracking_number ? '<span class="mono">' + esc(s.tracking_number) + '</span><button class="copy" data-copy="' + esc(s.tracking_number) + '" title="Copy">' + icon("copy") + "</button>" : '<span class="muted">None yet</span>') + "</dd>" +
       "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
       "<dt>Last checked</dt><dd>" + (s.last_polled_at ? '<span title="' + esc(new Date(s.last_polled_at).toLocaleString()) + '">' + esc(ago(s.last_polled_at)) + "</span>" : '<span class="muted">Never</span>') +
-        (s.last_poll_error ? '<div class="err small">' + esc(s.last_poll_error) + "</div>" : "") + "</dd>" +
+        pollNote(s, carrier) + "</dd>" +
     "</dl>" + evHtml;
   $("#detail").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(s, b.dataset.act));
   $("#detail").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
