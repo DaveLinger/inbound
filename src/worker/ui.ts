@@ -87,6 +87,7 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; margin: 4px 0 8px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 14px; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; min-width: 0; }
+dl.facts .src { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; letter-spacing: 0.02em; }
 .copy { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; }
 .copy:hover { color: var(--ink); }
@@ -358,11 +359,27 @@ async function showDetail(id) {
       "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
       "<dt>Last checked</dt><dd>" + (s.last_polled_at ? '<span title="' + esc(new Date(s.last_polled_at).toLocaleString()) + '">' + esc(ago(s.last_polled_at)) + "</span>" : '<span class="muted">Never</span>') +
         pollNote(s, carrier) + "</dd>" +
+      "<dt>Source</dt><dd>" + sourceFact(s) + "</dd>" +
     "</dl>" + evHtml;
   $("#detail").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(s, b.dataset.act));
   $("#detail").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.title = "Copied"; b.style.color = "var(--ok)"; } catch {}
   });
+}
+
+// Where the package came from: the email (subject + sender), else how it was added.
+function sourceFact(s) {
+  const e = s.source_email;
+  if (e) {
+    const subj = (e.subject || "(no subject)").replace(/^\\s*(fwd?|fw):\\s*/i, "");
+    const from = e.from_header || e.envelope_from || "";
+    const name = (from.match(/^\\s*"?([^"<]+?)"?\\s*</) || [])[1] || from.replace(/[<>]/g, "");
+    const tip = from + "\\n" + new Date(e.received_at).toLocaleString();
+    return '<span class="src" title="' + esc(tip) + '">\u201c' + esc(subj) + '\u201d' + (name ? ' <span class="muted">from ' + esc(name) + "</span>" : "") + "</span>";
+  }
+  if (s.import_ref) return '<span class="muted">Imported from Deliveries</span>';
+  if (s.created_via === "app") return '<span class="muted">Added by hand</span>';
+  return '<span class="muted">Unknown</span>';
 }
 
 async function act(s, a) {

@@ -68,6 +68,15 @@ export async function getShipment(db: D1Database, id: string): Promise<Shipment 
   return db.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first<Shipment>();
 }
 
+/** The email a shipment came from (or first matched), for the detail panel's Source line. */
+export async function getSourceEmail(db: D1Database, id: string | null) {
+  if (!id) return null;
+  return db
+    .prepare("SELECT id, received_at, from_header, envelope_from, subject FROM emails WHERE id = ?")
+    .bind(id)
+    .first<{ id: string; received_at: string; from_header: string | null; envelope_from: string | null; subject: string | null }>();
+}
+
 export async function findByTracking(db: D1Database, trackingNumber: string): Promise<Shipment | null> {
   return db.prepare("SELECT * FROM shipments WHERE tracking_number = ?").bind(trackingNumber).first<Shipment>();
 }
@@ -368,6 +377,7 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShi
            eta_source = CASE WHEN ? IS NOT NULL AND (eta_source IS NULL OR eta_source != 'carrier') THEN 'email' ELSE eta_source END,
            title = CASE WHEN title = merchant OR title = tracking_number THEN COALESCE(?, title) ELSE title END,
            merchant = COALESCE(merchant, ?),
+           source_email_id = COALESCE(source_email_id, ?),
            updated_at = ?
          WHERE id = ?`,
       )
@@ -380,6 +390,7 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShi
         p.etaDate ?? null,
         p.title ?? null,
         p.merchant ?? null,
+        emailId,
         ts,
         s.id,
       ),

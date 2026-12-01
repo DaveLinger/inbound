@@ -7,6 +7,7 @@ import {
   deleteShipment,
   findByTracking,
   getEvents,
+  getSourceEmail,
   getShipment,
   insertImported,
   listShipments,
@@ -47,7 +48,7 @@ app.get("/api/shipments/:id", async (c) => {
   if (!s) return c.json({ error: "not found" }, 404);
   // Imported history is looked up once, when first opened, never on a schedule.
   if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, s.id))!;
-  return c.json({ ...s, events: await getEvents(c.env.DB, s.id) });
+  return c.json({ ...s, events: await getEvents(c.env.DB, s.id), source_email: await getSourceEmail(c.env.DB, s.source_email_id) });
 });
 
 app.post("/api/shipments", async (c) => {
