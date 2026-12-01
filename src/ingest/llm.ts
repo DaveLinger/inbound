@@ -1,0 +1,125 @@
+// Claude Haiku refinement of the rule-based parse: item names, merchant,
+// direction, category and ETA from messy merchant emails. Tracking numbers
+// from Claude are kept only if they appear in the email and pass a check digit.
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod";
+import { passesChecksum } from "../carriers/checksum.ts";
+import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
+import { bodyText, type InboundEmail, type ParseResult, type ParsedShipment } from "./parse.ts";
+
+const MODEL = "claude-haiku-5-5";
+// Merchant emails are mostly boilerplate after the first few screens. 40k chars
+// (~10k tokens) keeps cost per email well under a cent while covering every
+// shipping email we've seen; longer bodies are cut and the cut is noted in the prompt.
+const MAX_BODY_CHARS = 40_000;
+
+const ShipmentSchema = z.object({
+  tracking_number: z.string().nullable().describe("Exactly as printed in the email, or null if none"),
+  carrier: z.enum(["ups", "fedex", "usps", "dhl", "amazon", "ontrac", "other"]).nullable(),
+  item_name: z
+    .string()
+    .nullable()
+    .describe("Short human name for what's in the package, e.g. 'Anker USB-C charger'. Null if not stated."),
+  merchant: z.string().nullable().describe("Store or person the package is from (inbound) or going to (outbound)"),
+  order_number: z.string().nullable(),
+  direction: z.enum(["inbound", "outbound"]),
+  category: z.enum(["return", "sale", "gift", "warranty", "personal", "other"]).nullable(),
+  eta_date: z.string().nullable().describe("YYYY-MM-DD expected delivery date if stated"),
+  status: z.enum(["label_created", "in_transit", "out_for_delivery", "delivered", "exception"]).nullable(),
+});
+
+const ExtractionSchema = z.object({
+  is_shipping_email: z.boolean().describe("True if this email is about a package being shipped, delivered or returned"),
+  shipments: z.array(ShipmentSchema),
+});
+
+const SYSTEM = `You extract package-tracking facts from emails that a user forwards to their personal package tracker.
+
+Rules:
+- One entry per physical package (per tracking number). An order with no tracking number yet is one entry with tracking_number null.
+- direction is "outbound" when the user is the one sending the package: a return label, a label they bought, something they sold, a warranty/RMA shipment. Otherwise "inbound".
+- item_name should describe the item, not the store ("Logitech MX Master 3S", not "Amazon order"). Keep it under 60 characters. Use null rather than guessing.
+- Only report tracking numbers that literally appear in the email.
+- Dates: the email's received date is given; resolve relative dates ("Thursday", "tomorrow") against it.
+- If the email isn't about shipping (marketing, receipts for services, newsletters), set is_shipping_email false and return no shipments.`;
+
+export type ClaudeExtraction = z.infer<typeof ExtractionSchema>;
+
+export async function extractWithClaude(
+  client: Anthropic,
+  email: InboundEmail,
+  hints: ParseResult,
+): Promise<ClaudeExtraction | null> {
+  let body = bodyText(email);
+  let truncatedNote = "";
+  if (body.length > MAX_BODY_CHARS) {
+    body = body.slice(0, MAX_BODY_CHARS);
+    truncatedNote = "\n[Body truncated for length.]";
+  }
+  const hintNumbers = hints.shipments.map((s) => s.trackingNumber).filter(Boolean);
+
+  const response = await client.messages.parse({
+    model: MODEL,
+    max_tokens: 4000,
+    output_config: { effort: "low", format: zodOutputFormat(ExtractionSchema) },
+    system: SYSTEM,
+    messages: [
+      {
+        role: "user",
+        content:
+          `Received: ${email.receivedAt.toISOString()}\n` +
+          `From: ${email.fromName} <${email.fromAddress}>\n` +
+          `Subject: ${email.subject}\n` +
+          (hintNumbers.length ? `Tracking numbers found by pattern matching: ${hintNumbers.join(", ")}\n` : "") +
+          `\n${body}${truncatedNote}`,
+      },
+    ],
+  });
+
+  if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return null;
+  return response.parsed_output ?? null;
+}
+
+/** Combines the rule-based result with Claude's extraction. Rules win on facts they're sure of. */
+export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: ClaudeExtraction): ParseResult {
+  if (!ai.is_shipping_email && base.kind !== "carrier_notice") {
+    return { ...base, kind: "unrelated", parser: `${base.parser}+claude`, shipments: [] };
+  }
+  const haystack = normalizeTrackingNumber(`${bodyText(email)} ${email.html} ${email.subject}`);
+  const byNumber = new Map(base.shipments.filter((s) => s.trackingNumber).map((s) => [s.trackingNumber!, s]));
+  const out: ParsedShipment[] = [];
+
+  for (const a of ai.shipments) {
+    let n = a.tracking_number ? normalizeTrackingNumber(a.tracking_number) : undefined;
+    const carrier = n ? detectCarriers(n).find((c) => passesChecksum(c, n!)) : undefined;
+    if (n && (!haystack.includes(n) || !carrier)) n = undefined; // not verifiable: drop the number
+    const prev = n ? byNumber.get(n) : undefined;
+    if (n) byNumber.delete(n);
+
+    out.push({
+      trackingNumber: n,
+      carrier: prev?.carrier ?? carrier,
+      title: a.item_name ?? prev?.title ?? a.merchant ?? undefined,
+      merchant: a.merchant ?? prev?.merchant,
+      orderNumber: a.order_number ?? prev?.orderNumber,
+      direction: a.direction,
+      category: a.category ?? prev?.category,
+      status: prev?.status ?? a.status ?? undefined,
+      statusText: prev?.statusText,
+      etaDate: prev?.etaDate ?? (a.eta_date && /^\d{4}-\d{2}-\d{2}$/.test(a.eta_date) ? a.eta_date : undefined),
+      confidence: n && a.item_name ? "high" : n ? "medium" : "low",
+    });
+  }
+  // Numbers the rules found but Claude didn't mention are still real.
+  out.push(...byNumber.values());
+
+  // Drop a number-less placeholder when real numbers exist.
+  const withNumbers = out.filter((s) => s.trackingNumber);
+  return {
+    kind: base.kind === "unrelated" ? "merchant" : base.kind,
+    parser: `${base.parser}+claude`,
+    verification: base.verification,
+    shipments: withNumbers.length ? withNumbers : out.slice(0, 1),
+  };
+}

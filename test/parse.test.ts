@@ -1,0 +1,161 @@
+// Parser tests on synthetic emails modeled on real carrier and merchant
+// formats. Replace or extend with scrubbed real emails as they arrive.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { passesChecksum } from "../src/carriers/checksum.ts";
+import { detectCarriers } from "../src/carriers/detect.ts";
+import { etaFromText, findTrackingNumbers, parseEmail, parseLooseDate, type InboundEmail } from "../src/ingest/parse.ts";
+import { nextPollDelay } from "../src/worker/cadence.ts";
+
+const REF = new Date("2026-12-01T15:00:00Z"); // a Tuesday
+
+function email(p: Partial<InboundEmail>): InboundEmail {
+  return {
+    envelopeFrom: "someone+caf_=pkg@gmail.com",
+    to: "pkg@track.linger.dev",
+    fromAddress: "store@example.com",
+    fromName: "Example Store",
+    subject: "",
+    text: "",
+    html: "",
+    receivedAt: REF,
+    ...p,
+  };
+}
+
+test("check digits accept Dave's real numbers", () => {
+  assert.ok(passesChecksum("ups", "1ZCF88J90351794276"));
+  assert.ok(passesChecksum("fedex", "327439719584"));
+  assert.ok(passesChecksum("usps", "9200969970001793158719"));
+  assert.ok(!passesChecksum("usps", "9200969970001793158710"));
+  assert.ok(!passesChecksum("fedex", "327439719585"));
+});
+
+test("detection prefers USPS for 92… numbers", () => {
+  assert.deepEqual(detectCarriers("9200969970001793158719"), ["usps", "fedex"]);
+});
+
+test("ignores phone and order numbers in body text", () => {
+  const found = findTrackingNumbers("Call 18005551234 or see order 112-3456789-1234567. Ref 123456789013.", "");
+  assert.deepEqual(found, []);
+});
+
+test("finds numbers in grouped digits and tracking links", () => {
+  const found = findTrackingNumbers(
+    "Your tracking number is 9200 9699 7000 1793 1587 19.",
+    '<a href="https://click.example.com/?u=https%3A%2F%2Fwww.fedex.com%2Ffedextrack%2F%3Ftrknbr%3D327439719584">Track</a>',
+  );
+  const byNum = Object.fromEntries(found.map((f) => [f.number, f]));
+  assert.equal(byNum["9200969970001793158719"]?.carrier, "usps");
+  assert.equal(byNum["327439719584"]?.carrier, "fedex");
+  assert.equal(byNum["327439719584"]?.strong, true);
+});
+
+test("dates resolve against the received date", () => {
+  assert.equal(parseLooseDate("Thursday", REF), "2026-12-03");
+  assert.equal(parseLooseDate("tomorrow", REF), "2026-12-02");
+  assert.equal(parseLooseDate("Dec 7", REF), "2026-12-07");
+  assert.equal(parseLooseDate("Jan 3", REF), "2027-01-03");
+  assert.equal(parseLooseDate("12/04/2026", REF), "2026-12-04");
+  assert.equal(etaFromText("Estimated delivery: Friday, December 5", REF), "2026-12-05");
+  assert.equal(etaFromText("Scheduled Delivery: Thursday, 12/03/2026", REF), "2026-12-03");
+});
+
+test("Gmail forwarding confirmation", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "forwarding-noreply@google.com",
+      subject: "(#123456789) Gmail Forwarding Confirmation - Receive Mail from someone@gmail.com",
+      text:
+        "someone@gmail.com has requested to automatically forward mail to your email address pkg@track.linger.dev.\n" +
+        "Confirmation code: 123456789\n\nTo allow someone@gmail.com to automatically forward mail to your address, please click the link below to confirm the request:\n\n" +
+        "https://mail-settings.google.com/mail/vf-%5BABC%5D-xyz\n",
+    }),
+  );
+  assert.equal(r.kind, "gmail_verification");
+  assert.equal(r.verification?.code, "123456789");
+  assert.match(r.verification?.link ?? "", /^https:\/\/mail-settings\.google\.com/);
+});
+
+test("UPS My Choice style notice", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "mcinfo@ups.com",
+      fromName: "UPS",
+      subject: "UPS Update: Package Scheduled for Delivery Thursday, 12/03/2026",
+      text:
+        "Your package is on its way.\nScheduled Delivery Date: Thursday, 12/03/2026\nShipped From:\nLiquid Ministry\n" +
+        "Tracking Number: 1ZCF88J90351794276\nNumber of Packages: 1\n",
+    }),
+  );
+  assert.equal(r.kind, "carrier_notice");
+  assert.equal(r.shipments.length, 1);
+  const s = r.shipments[0]!;
+  assert.equal(s.trackingNumber, "1ZCF88J90351794276");
+  assert.equal(s.carrier, "ups");
+  assert.equal(s.status, "in_transit");
+  assert.equal(s.etaDate, "2026-12-03");
+  assert.equal(s.merchant, "Liquid Ministry");
+  assert.equal(s.direction, "inbound");
+});
+
+test("USPS delivered notice", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "auto-reply@usps.com",
+      subject: "USPS® Item Delivered, In/At Mailbox 9200969970001793158719",
+      text: "Your item was delivered in or at the mailbox at 1:12 pm on December 1, 2026.\nTracking Number: 9200969970001793158719",
+    }),
+  );
+  assert.equal(r.kind, "carrier_notice");
+  assert.equal(r.shipments[0]?.status, "delivered");
+  assert.equal(r.shipments[0]?.etaDate, undefined);
+});
+
+test("merchant shipping confirmation", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "orders@openbottles.example",
+      fromName: "Open Bottles",
+      subject: 'Your order of "Hario V60 Kettle" has shipped',
+      text: "Good news! Order #OB-20481 is on its way.\nArriving Friday.\nFedEx tracking number: 327439719584",
+    }),
+  );
+  assert.equal(r.kind, "merchant");
+  const s = r.shipments[0]!;
+  assert.equal(s.title, "Hario V60 Kettle");
+  assert.equal(s.merchant, "Open Bottles");
+  assert.equal(s.carrier, "fedex");
+  assert.equal(s.orderNumber, "OB-20481");
+  assert.equal(s.etaDate, "2026-12-04");
+  assert.equal(s.confidence, "medium");
+});
+
+test("return label is outbound / return", () => {
+  const r = parseEmail(
+    email({
+      fromAddress: "returns@shop.example",
+      fromName: "Shop Returns",
+      subject: "Your return label is ready",
+      text: "Print your label and drop off at any UPS location. Tracking: 1ZCF88J90351794276. Refund issued once received.",
+    }),
+  );
+  const s = r.shipments[0]!;
+  assert.equal(s.direction, "outbound");
+  assert.equal(s.category, "return");
+});
+
+test("marketing email is unrelated", () => {
+  const r = parseEmail(email({ subject: "Black Friday: 40% off everything", text: "Huge savings this week only." }));
+  assert.equal(r.kind, "unrelated");
+});
+
+test("poll cadence", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const created = "2026-11-28T00:00:00Z";
+  assert.equal(nextPollDelay("delivered", null, created, now), null);
+  assert.equal(nextPollDelay("out_for_delivery", null, created, now), 20 * 60_000);
+  assert.equal(nextPollDelay("in_transit", "2026-12-01", created, now), 60 * 60_000);
+  assert.equal(nextPollDelay("in_transit", "2026-12-07", created, now), 3 * 60 * 60_000);
+  assert.equal(nextPollDelay("in_transit", null, "2026-10-01T00:00:00Z", now), null);
+});

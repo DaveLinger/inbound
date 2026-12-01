@@ -1,0 +1,321 @@
+// D1 data access. Kept to plain SQL so it ports to SQLite (better-sqlite3)
+// if Inbound ever moves to a Docker container.
+import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/types.ts";
+import type { Category, Direction, ParsedShipment } from "../ingest/parse.ts";
+
+export interface Shipment {
+  id: string;
+  title: string;
+  carrier: CarrierId | null;
+  tracking_number: string | null;
+  direction: Direction;
+  category: Category | null;
+  merchant: string | null;
+  counterparty: string | null;
+  order_number: string | null;
+  status: ShipmentStatus;
+  status_text: string | null;
+  eta_date: string | null;
+  eta_window: string | null;
+  eta_source: string | null;
+  delivered_at: string | null;
+  last_location: string | null;
+  last_event_at: string | null;
+  carrier_url: string | null;
+  needs_review: number;
+  created_via: string;
+  source_email_id: string | null;
+  linked_shipment_id: string | null;
+  next_poll_at: string | null;
+  last_polled_at: string | null;
+  last_poll_error: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventRow {
+  shipment_id: string;
+  timestamp: string;
+  status: ShipmentStatus;
+  description: string;
+  location: string | null;
+  carrier_code: string | null;
+  source: string;
+}
+
+const now = () => new Date().toISOString();
+
+export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
+  const where = opts.archived ? "archived_at IS NOT NULL" : "archived_at IS NULL";
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM shipments WHERE ${where}
+       ORDER BY CASE status WHEN 'delivered' THEN 1 ELSE 0 END,
+                eta_date IS NULL, eta_date, created_at DESC`,
+    )
+    .all<Shipment>();
+  return results;
+}
+
+export async function getShipment(db: D1Database, id: string): Promise<Shipment | null> {
+  return db.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first<Shipment>();
+}
+
+export async function findByTracking(db: D1Database, trackingNumber: string): Promise<Shipment | null> {
+  return db.prepare("SELECT * FROM shipments WHERE tracking_number = ?").bind(trackingNumber).first<Shipment>();
+}
+
+export async function getEvents(db: D1Database, shipmentId: string): Promise<EventRow[]> {
+  const { results } = await db
+    .prepare("SELECT * FROM events WHERE shipment_id = ? ORDER BY timestamp DESC")
+    .bind(shipmentId)
+    .all<EventRow>();
+  return results;
+}
+
+export interface NewShipment {
+  title: string;
+  carrier?: CarrierId | null;
+  trackingNumber?: string | null;
+  direction?: Direction;
+  category?: Category | null;
+  merchant?: string | null;
+  counterparty?: string | null;
+  orderNumber?: string | null;
+  status?: ShipmentStatus;
+  statusText?: string | null;
+  etaDate?: string | null;
+  etaSource?: string | null;
+  needsReview?: boolean;
+  createdVia: "email" | "app" | "mcp" | "api";
+  sourceEmailId?: string | null;
+}
+
+export async function createShipment(db: D1Database, s: NewShipment): Promise<Shipment> {
+  const id = crypto.randomUUID();
+  const ts = now();
+  await db
+    .prepare(
+      `INSERT INTO shipments (id, title, carrier, tracking_number, direction, category, merchant, counterparty,
+         order_number, status, status_text, eta_date, eta_source, needs_review, created_via, source_email_id,
+         next_poll_at, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .bind(
+      id,
+      s.title,
+      s.carrier ?? null,
+      s.trackingNumber ?? null,
+      s.direction ?? "inbound",
+      s.category ?? null,
+      s.merchant ?? null,
+      s.counterparty ?? null,
+      s.orderNumber ?? null,
+      s.status ?? "unknown",
+      s.statusText ?? null,
+      s.etaDate ?? null,
+      s.etaDate ? (s.etaSource ?? "email") : null,
+      s.needsReview ? 1 : 0,
+      s.createdVia,
+      s.sourceEmailId ?? null,
+      s.trackingNumber && s.carrier ? ts : null, // poll right away
+      ts,
+      ts,
+    )
+    .run();
+  return (await getShipment(db, id))!;
+}
+
+const EDITABLE = [
+  "title",
+  "carrier",
+  "tracking_number",
+  "direction",
+  "category",
+  "merchant",
+  "counterparty",
+  "order_number",
+  "status",
+  "status_text",
+  "eta_date",
+  "eta_window",
+  "eta_source",
+  "delivered_at",
+  "needs_review",
+  "archived_at",
+  "next_poll_at",
+] as const;
+export type EditableField = (typeof EDITABLE)[number];
+
+export async function updateShipment(
+  db: D1Database,
+  id: string,
+  patch: Partial<Record<EditableField, string | number | null>>,
+): Promise<Shipment | null> {
+  const keys = Object.keys(patch).filter((k): k is EditableField => (EDITABLE as readonly string[]).includes(k));
+  if (keys.length) {
+    await db
+      .prepare(`UPDATE shipments SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
+      .bind(...keys.map((k) => patch[k] ?? null), now(), id)
+      .run();
+  }
+  return getShipment(db, id);
+}
+
+export async function deleteShipment(db: D1Database, id: string): Promise<void> {
+  await db.batch([
+    db.prepare("DELETE FROM events WHERE shipment_id = ?").bind(id),
+    db.prepare("DELETE FROM shipments WHERE id = ?").bind(id),
+  ]);
+}
+
+/** Applies a carrier tracking result. Returns true when the status changed. */
+export async function applyTracking(
+  db: D1Database,
+  s: Shipment,
+  r: TrackingResult,
+  nextPollAt: string | null,
+): Promise<boolean> {
+  const ts = now();
+  const changed = r.status !== s.status || (r.etaDate ?? null) !== s.eta_date;
+  const stmts = [
+    db
+      .prepare(
+        `UPDATE shipments SET status = ?, status_text = ?, eta_date = COALESCE(?, eta_date),
+           eta_window = ?, eta_source = CASE WHEN ? IS NOT NULL THEN 'carrier' ELSE eta_source END,
+           delivered_at = ?, last_location = ?, last_event_at = ?, carrier_url = ?,
+           last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        r.status,
+        r.statusText || null,
+        r.etaDate ?? null,
+        r.etaWindow ?? null,
+        r.etaDate ?? null,
+        r.deliveredAt ?? null,
+        r.lastLocation ?? null,
+        r.events[0]?.timestamp || null,
+        r.url,
+        ts,
+        nextPollAt,
+        ts,
+        s.id,
+      ),
+    ...r.events
+      .filter((e) => e.timestamp)
+      .map((e) =>
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO events (shipment_id, timestamp, status, description, location, carrier_code, source)
+             VALUES (?,?,?,?,?,?, 'carrier')`,
+          )
+          .bind(s.id, e.timestamp, e.status, e.description, e.location ?? null, e.carrierCode ?? null),
+      ),
+  ];
+  await db.batch(stmts);
+  return changed;
+}
+
+export async function recordPollError(db: D1Database, id: string, error: string, nextPollAt: string | null) {
+  const ts = now();
+  await db
+    .prepare("UPDATE shipments SET last_poll_error = ?, last_polled_at = ?, next_poll_at = ?, updated_at = ? WHERE id = ?")
+    .bind(error.slice(0, 500), ts, nextPollAt, ts, id)
+    .run();
+}
+
+export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM shipments WHERE archived_at IS NULL AND next_poll_at IS NOT NULL AND next_poll_at <= ?
+       ORDER BY next_poll_at LIMIT ?`,
+    )
+    .bind(now(), limit)
+    .all<Shipment>();
+  return results;
+}
+
+/** Adds an email-sourced status update to an existing shipment. */
+export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShipment, emailId: string) {
+  const ts = now();
+  const stmts = [
+    db
+      .prepare(
+        `UPDATE shipments SET
+           status = CASE WHEN ? IS NOT NULL AND status != 'delivered' THEN ? ELSE status END,
+           status_text = COALESCE(?, status_text),
+           eta_date = CASE WHEN ? IS NOT NULL AND (eta_source IS NULL OR eta_source != 'carrier') THEN ? ELSE eta_date END,
+           eta_source = CASE WHEN ? IS NOT NULL AND (eta_source IS NULL OR eta_source != 'carrier') THEN 'email' ELSE eta_source END,
+           title = CASE WHEN title = merchant OR title = tracking_number THEN COALESCE(?, title) ELSE title END,
+           merchant = COALESCE(merchant, ?),
+           updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        p.status ?? null,
+        p.status ?? null,
+        p.statusText ?? null,
+        p.etaDate ?? null,
+        p.etaDate ?? null,
+        p.etaDate ?? null,
+        p.title ?? null,
+        p.merchant ?? null,
+        ts,
+        s.id,
+      ),
+  ];
+  if (p.status) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO events (shipment_id, timestamp, status, description, location, carrier_code, source)
+           VALUES (?,?,?,?,NULL,?, 'email')`,
+        )
+        .bind(s.id, ts, p.status, p.statusText ?? p.status, emailId),
+    );
+  }
+  await db.batch(stmts);
+}
+
+export interface EmailLog {
+  id: string;
+  envelopeFrom: string;
+  fromHeader: string;
+  subject: string;
+  textBody: string;
+  parseKind?: string;
+  parseResult?: unknown;
+  outcome: string;
+}
+
+export async function logEmail(db: D1Database, e: EmailLog) {
+  await db
+    .prepare(
+      `INSERT INTO emails (id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    )
+    .bind(
+      e.id,
+      now(),
+      e.envelopeFrom,
+      e.fromHeader,
+      e.subject,
+      e.textBody.slice(0, 100_000),
+      e.parseKind ?? null,
+      e.parseResult === undefined ? null : JSON.stringify(e.parseResult),
+      e.outcome,
+    )
+    .run();
+}
+
+export async function recentEmails(db: D1Database, limit = 50) {
+  const { results } = await db
+    .prepare(
+      "SELECT id, received_at, envelope_from, from_header, subject, parse_kind, parse_result, outcome FROM emails ORDER BY received_at DESC LIMIT ?",
+    )
+    .bind(limit)
+    .all();
+  return results;
+}

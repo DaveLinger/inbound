@@ -1,0 +1,15 @@
+export interface Env {
+  DB: D1Database;
+  CARRIER_ENV?: string;
+  TIMEZONE?: string;
+  APP_PASSWORD?: string;
+  INGEST_ADDRESS?: string;
+  FORWARDER?: string;
+  ANTHROPIC_API_KEY?: string;
+  FEDEX_CLIENT_ID?: string;
+  FEDEX_CLIENT_SECRET?: string;
+  UPS_CLIENT_ID?: string;
+  UPS_CLIENT_SECRET?: string;
+  USPS_CLIENT_ID?: string;
+  USPS_CLIENT_SECRET?: string;
+}

@@ -1,0 +1,66 @@
+# Deploying Inbound to Cloudflare
+
+Everything runs on Cloudflare's free tier: one Worker (web UI, API, poller every 15 min, email intake) and a D1 database.
+
+## One-time setup
+
+The `npx wrangler` commands use the version pinned in this project, so a global install isn't required (though it's fine to have one).
+
+1. **Sign in** (opens a browser):
+   ```bash
+   npx wrangler login
+   ```
+2. **Create the database** and copy the printed `database_id` into `wrangler.jsonc`:
+   ```bash
+   npx wrangler d1 create inbound
+   ```
+3. **Create the tables**:
+   ```bash
+   npm run db:migrate:remote
+   ```
+4. **Set secrets.** Each command prompts for the value, so nothing lands in shell history.
+   ```bash
+   npx wrangler secret put APP_PASSWORD
+   npx wrangler secret put INGEST_ADDRESS     # a private address
+   npx wrangler secret put FORWARDER          # the Gmail address that forwards
+   npx wrangler secret put FEDEX_CLIENT_ID
+   npx wrangler secret put FEDEX_CLIENT_SECRET
+   npx wrangler secret put USPS_CLIENT_ID
+   npx wrangler secret put USPS_CLIENT_SECRET
+   npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Claude parsing
+   ```
+   Add `UPS_CLIENT_ID` / `UPS_CLIENT_SECRET` once UPS approves the app.
+5. **Deploy**:
+   ```bash
+   npm run deploy
+   ```
+   Wrangler prints the Worker URL (`https://inbound.<account>.workers.dev`). Open it and sign in with any username and `APP_PASSWORD`.
+
+## Email intake
+
+1. Cloudflare dashboard → **linger.dev → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add `track.linger.dev`, which adds its MX/SPF records.
+2. **Routing rules → Custom address:** a private address → action **Send to a Worker** → `inbound`.
+3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → a private address. Gmail sends a confirmation email, and Inbound's **Emails** tab shows the code and confirm link.
+4. Create a Gmail **filter** that forwards only shipping mail. A starting point:
+   ```
+   from:(ups.com OR fedex.com OR usps.com OR informeddelivery.usps.com OR shipment-tracking@amazon.com OR pirateship.com)
+   OR subject:("has shipped" OR "on its way" OR "tracking number" OR "out for delivery" OR "return label" OR "shipping confirmation")
+   ```
+   → **Forward it to** the address above.
+
+## Testing an email without forwarding
+
+Save any email as `.eml` (Gmail: ⋮ → *Download message*) and replay it:
+
+```bash
+curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<worker-url>/api/ingest?dry_run=1"
+```
+
+Leave off `?dry_run=1` to save the result for real.
+
+## Local development
+
+```bash
+npm run db:migrate:local
+npm run dev            # http://localhost:8787; secrets come from .dev.vars
+```

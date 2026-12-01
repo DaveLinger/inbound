@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "inbound",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-15",
+  "observability": { "enabled": true },
+  "triggers": {
+    // The poller runs every 15 min and only refreshes shipments that are due.
+    "crons": ["*/15 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inbound",
+      // Filled in after `npx wrangler d1 create inbound`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "CARRIER_ENV": "production",
+    "TIMEZONE": "America/New_York"
+  }
+  // Secrets (wrangler secret put / .dev.vars):
+  //   APP_PASSWORD        password for the web UI and API (HTTP basic, any username)
+  //   INGEST_ADDRESS      the full address email arrives at, e.g. pkg-xxxx@track.linger.dev
+  //   FORWARDER           Gmail address allowed to forward into it
+  //   ANTHROPIC_API_KEY   optional; enables the Claude Haiku fallback parser
+  //   FEDEX_CLIENT_ID / FEDEX_CLIENT_SECRET, UPS_*, USPS_*  carrier credentials
+}

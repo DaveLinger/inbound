@@ -1,0 +1,337 @@
+// Rule-based email parser. Pure functions with no I/O, so they run in Node
+// tests and in the Worker. The Claude fallback (llm.ts) refines its output.
+import { passesChecksum } from "../carriers/checksum.ts";
+import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
+import type { CarrierId, ShipmentStatus } from "../carriers/types.ts";
+
+export interface InboundEmail {
+  envelopeFrom: string;
+  to: string;
+  fromAddress: string;
+  fromName: string;
+  subject: string;
+  text: string;
+  html: string;
+  receivedAt: Date;
+}
+
+export type Direction = "inbound" | "outbound";
+export type Category = "return" | "sale" | "gift" | "warranty" | "personal" | "other";
+export type Confidence = "high" | "medium" | "low";
+
+export interface ParsedShipment {
+  trackingNumber?: string;
+  carrier?: CarrierId;
+  title?: string;
+  merchant?: string;
+  orderNumber?: string;
+  direction: Direction;
+  category?: Category;
+  status?: ShipmentStatus;
+  statusText?: string;
+  etaDate?: string;
+  confidence: Confidence;
+}
+
+export type EmailKind = "gmail_verification" | "carrier_notice" | "merchant" | "unrelated";
+
+export interface ParseResult {
+  kind: EmailKind;
+  parser: string;
+  verification?: { code?: string; link?: string; forwarder?: string };
+  shipments: ParsedShipment[];
+}
+
+// ---------------------------------------------------------------------------
+// Text helpers
+
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d|td)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+}
+
+export function bodyText(email: InboundEmail): string {
+  const t = email.text?.trim();
+  return t && t.length > 40 ? t : htmlToText(email.html ?? "");
+}
+
+function extractLinks(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)) {
+    let url = m[1]!.replace(/&amp;/g, "&");
+    // Unwrap click-tracking redirects that URL-encode the real link.
+    for (let i = 0; i < 3; i++) {
+      try {
+        const decoded = decodeURIComponent(url);
+        if (decoded === url) break;
+        url = decoded;
+      } catch {
+        break;
+      }
+    }
+    out.push(url);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Tracking numbers
+
+const URL_PARAM_PATTERNS: Array<[RegExp, CarrierId | undefined]> = [
+  [/ups\.com\/.*?(?:tracknum|trackingNumber|InquiryNumber1)=([0-9A-Z]{10,})/i, "ups"],
+  [/fedex\.com\/.*?(?:trknbr|tracknumbers|trackingnumber)=([0-9]{10,34})/i, "fedex"],
+  [/usps\.com\/.*?(?:tLabels|qtc_tLabels1|trackingNumber)=([0-9A-Z]{10,34})/i, "usps"],
+  [/(?:tracking[_-]?(?:number|num|id)?|trackNum)=([0-9A-Z]{10,34})/i, undefined],
+];
+
+export interface TrackingCandidate {
+  number: string;
+  carrier: CarrierId;
+  /** Found in a carrier tracking link or right after a "tracking" label. */
+  strong: boolean;
+}
+
+export function findTrackingNumbers(text: string, html: string): TrackingCandidate[] {
+  const found = new Map<string, TrackingCandidate>();
+  const add = (raw: string, strong: boolean, hint?: CarrierId) => {
+    const n = normalizeTrackingNumber(raw);
+    const carriers = hint ? [hint, ...detectCarriers(n).filter((c) => c !== hint)] : detectCarriers(n);
+    const valid = carriers.find((c) => passesChecksum(c, n));
+    // Without a valid check digit, only accept numbers from a carrier's own link.
+    const carrier = valid ?? (strong && hint ? hint : undefined);
+    if (!carrier) return;
+    const prev = found.get(n);
+    if (!prev || (strong && !prev.strong)) found.set(n, { number: n, carrier, strong });
+  };
+
+  for (const url of extractLinks(html)) {
+    for (const [re, hint] of URL_PARAM_PATTERNS) {
+      const m = re.exec(url);
+      if (m) {
+        // Some links carry several numbers separated by commas.
+        for (const part of m[1]!.split(/[,%]/)) add(part, true, hint);
+        break;
+      }
+    }
+  }
+
+  const labelled = /tracking\s*(?:#|no\.?|number|id)?\s*[:#]?\s*([0-9A-Z][0-9A-Z \-]{9,40})/gi;
+  for (const m of text.matchAll(labelled)) add(m[1]!.replace(/\s+[A-Za-z].*$/, ""), true);
+
+  const tokens = /\b(1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}US|\d{12}|\d{15}|\d{20,22}|\d{26}|\d{30}|\d{34})\b/g;
+  for (const m of text.matchAll(tokens)) add(m[1]!, false);
+  // Grouped digits like "9200 9699 7000 1793 1587 19".
+  for (const m of text.matchAll(/\b(\d{4}(?: \d{4}){4,5}(?: \d{1,4})?)\b/g)) add(m[1]!, false);
+
+  return [...found.values()];
+}
+
+// ---------------------------------------------------------------------------
+// Status and dates
+
+export function statusFromText(s: string): { status?: ShipmentStatus; text?: string } {
+  const rules: Array<[RegExp, ShipmentStatus, string]> = [
+    [/\bwas delivered\b|\bdelivered\b(?!\s+(?:by|on|today by))|has been delivered/i, "delivered", "Delivered"],
+    [/out for delivery/i, "out_for_delivery", "Out for delivery"],
+    [/delay|exception|delivery attempt|unable to deliver|action required|held at|returned to sender/i, "exception", "Delivery exception"],
+    [/label (?:created|purchased)|shipment information (?:sent|received)|pre-shipment|ready to ship/i, "label_created", "Label created"],
+    [/scheduled for delivery|on (?:the|its) way|in transit|has shipped|have shipped|shipped|arriving|expected delivery|is coming/i, "in_transit", "In transit"],
+  ];
+  for (const [re, status, text] of rules) if (re.test(s)) return { status, text };
+  return {};
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+function ymd(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Picks the year that puts month/day nearest to (and not long before) `ref`. */
+function withYear(month: number, day: number, ref: Date, year?: number): string | undefined {
+  if (month < 0 || month > 11 || day < 1 || day > 31) return undefined;
+  let y = year ?? ref.getUTCFullYear();
+  if (year !== undefined && year < 100) y = 2000 + year;
+  let d = new Date(Date.UTC(y, month, day));
+  if (year === undefined && d.getTime() < ref.getTime() - 60 * 86400_000) {
+    d = new Date(Date.UTC(y + 1, month, day));
+  }
+  return ymd(d);
+}
+
+export function parseLooseDate(s: string, ref: Date): string | undefined {
+  const t = s.trim().toLowerCase();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(?:[a-z]+,?\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/.exec(t);
+  if (m) return withYear(Number(m[1]) - 1, Number(m[2]), ref, m[3] ? Number(m[3]) : undefined);
+  m = /^(?:[a-z]+,?\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/.exec(t);
+  if (m && MONTHS.includes(m[1]!)) {
+    return withYear(MONTHS.indexOf(m[1]!), Number(m[2]), ref, m[3] ? Number(m[3]) : undefined);
+  }
+  if (/^today\b/.test(t)) return ymd(ref);
+  if (/^tomorrow\b/.test(t)) return ymd(new Date(ref.getTime() + 86400_000));
+  m = /^([a-z]{3})[a-z]*\b/.exec(t);
+  if (m && WEEKDAYS.includes(m[1]!)) {
+    const diff = (WEEKDAYS.indexOf(m[1]!) - ref.getUTCDay() + 7) % 7;
+    return ymd(new Date(ref.getTime() + diff * 86400_000));
+  }
+  return undefined;
+}
+
+export function etaFromText(s: string, ref: Date): string | undefined {
+  const re =
+    /(?:scheduled|estimated|expected|anticipated|arriving|arrives|delivery date|deliver(?:y|ed)? by|delivery(?: is)? (?:on|by)|will arrive|now arriving)[^\n]{0,30}?[:\-]?\s*(?:on|by)?\s*((?:today|tomorrow)|(?:[A-Za-z]+,?\s+)?(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)/i;
+  const m = re.exec(s);
+  return m ? parseLooseDate(m[1]!, ref) : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Classification
+
+const CARRIER_SENDERS: Array<[RegExp, CarrierId]> = [
+  [/@(?:[a-z0-9.-]+\.)?ups\.com$/i, "ups"],
+  [/@(?:[a-z0-9.-]+\.)?fedex\.com$/i, "fedex"],
+  [/@(?:[a-z0-9.-]+\.)?usps\.(?:com|gov)$/i, "usps"],
+];
+
+const MARKETPLACE = /ebay|etsy|mercari|poshmark|depop|facebook|offerup|whatnot|grailed/i;
+const LABEL_SERVICE = /pirateship|pirate ship|click-n-ship|clicknship|shippo|easypost|stamps\.com|paypal shipping/i;
+
+const OUTBOUND =
+  /return label|your return|return (?:authorization|request|shipment)|\bRMA\b|drop(?:-| )?off|label (?:created|purchased|is ready)|print(?:ed)? (?:your|the) (?:shipping )?label|you(?:'ve| have) created a shipment|shipment from you|you sold|item sold|ship (?:it|your item) by/i;
+
+function categorize(subject: string, body: string, from: string): { direction: Direction; category?: Category } {
+  const s = `${subject}\n${body.slice(0, 3000)}`;
+  const outbound = OUTBOUND.test(s) || LABEL_SERVICE.test(from);
+  if (!outbound) return { direction: "inbound" };
+  if (/return|refund|\bRMA\b/i.test(s)) {
+    return { direction: "outbound", category: /warranty|repair|\bRMA\b/i.test(s) ? "warranty" : "return" };
+  }
+  if (MARKETPLACE.test(from) || /you sold|item sold|ship (?:it|your item) by/i.test(s)) {
+    return { direction: "outbound", category: "sale" };
+  }
+  return { direction: "outbound" };
+}
+
+function merchantFrom(email: InboundEmail): string | undefined {
+  const name = email.fromName
+    .replace(/["']/g, "")
+    .replace(/\b(customer (?:service|care|support)|shipping|orders?|notifications?|no-?reply|team|updates?)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (name) return name;
+  const domain = /@([^.>]+)\./.exec(email.fromAddress)?.[1];
+  return domain ? domain[0]!.toUpperCase() + domain.slice(1) : undefined;
+}
+
+function titleFromSubject(subject: string): string | undefined {
+  const s = subject.replace(/^(?:fwd?|re):\s*/i, "");
+  const quoted = /["“'‘](.{3,80}?)["”'’]/.exec(s);
+  if (quoted) return quoted[1]!.trim();
+  const patterns = [
+    /^shipped:\s*(.+)$/i,
+    /^(?:your )?(.{3,60}?) (?:has|have) (?:shipped|been shipped)/i,
+    /order (?:of|for) (.{3,60}?)(?: has| is|$)/i,
+  ];
+  for (const p of patterns) {
+    const m = p.exec(s);
+    if (m && !/^(?:your )?(?:order|package|item|shipment)s?$/i.test(m[1]!.trim())) return m[1]!.trim();
+  }
+  return undefined;
+}
+
+function shipperFromBody(body: string): string | undefined {
+  const m = /(?:^|\n)\s*(?:shipper|shipped from|from|sender|merchant)\s*:?\s*\n?\s*([^\n]{2,60})/i.exec(body);
+  const v = m?.[1]?.trim();
+  if (!v || /@|http|^\d|^your/i.test(v)) return undefined;
+  return v;
+}
+
+function orderNumberFrom(s: string): string | undefined {
+  return /order\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9][A-Z0-9-]{4,30})/i.exec(s)?.[1];
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+
+export function parseEmail(email: InboundEmail): ParseResult {
+  const body = bodyText(email);
+  const from = email.fromAddress.toLowerCase();
+
+  // Gmail's forwarding-address confirmation.
+  if (from === "forwarding-noreply@google.com") {
+    const code = /confirmation code:\s*(\d{6,12})/i.exec(body)?.[1] ?? /\(#(\d{6,12})\)/.exec(email.subject)?.[1];
+    const link = /(https:\/\/mail(?:-settings)?\.google\.com\/mail\/[^\s"<>]+)/.exec(`${body}\n${email.html}`)?.[1];
+    const forwarder = /^(\S+@\S+) has requested/m.exec(body)?.[1];
+    return { kind: "gmail_verification", parser: "gmail", verification: { code, link, forwarder }, shipments: [] };
+  }
+
+  const candidates = findTrackingNumbers(body, email.html ?? "");
+  const head = `${email.subject}\n${body.slice(0, 1500)}`;
+  const { status, text: statusText } = statusFromText(head);
+  const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, email.receivedAt);
+  const { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
+
+  const carrierSender = CARRIER_SENDERS.find(([re]) => re.test(from))?.[1];
+  if (carrierSender) {
+    const own = candidates.filter((c) => c.carrier === carrierSender);
+    const list = own.length ? own : candidates;
+    return {
+      kind: "carrier_notice",
+      parser: `carrier:${carrierSender}`,
+      shipments: list.map((c) => ({
+        trackingNumber: c.number,
+        carrier: c.carrier,
+        merchant: shipperFromBody(body),
+        title: shipperFromBody(body),
+        direction,
+        category,
+        status,
+        statusText,
+        etaDate: eta,
+        confidence: "high",
+      })),
+    };
+  }
+
+  const shippingish = candidates.length > 0 || /ship|track|deliver|package|parcel|label/i.test(head);
+  if (!shippingish) return { kind: "unrelated", parser: "none", shipments: [] };
+
+  const merchant = merchantFrom(email);
+  const title = titleFromSubject(email.subject) ?? merchant;
+  const orderNumber = orderNumberFrom(`${email.subject}\n${body}`);
+  return {
+    kind: "merchant",
+    parser: "merchant",
+    shipments: candidates.length
+      ? candidates.map((c) => ({
+          trackingNumber: c.number,
+          carrier: c.carrier,
+          title,
+          merchant,
+          orderNumber,
+          direction,
+          category,
+          status: status ?? "in_transit",
+          statusText,
+          etaDate: eta,
+          confidence: c.strong && title !== merchant ? "medium" : "low",
+        }))
+      : // Shipping-related but no tracking number yet (e.g. "order confirmed").
+        [{ title, merchant, orderNumber, direction, category, status: status ?? "label_created", statusText, etaDate: eta, confidence: "low" }],
+  };
+}

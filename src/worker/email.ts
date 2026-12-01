@@ -1,0 +1,145 @@
+// Cloudflare Email Worker handler: forwarded shipping emails → shipments.
+import Anthropic from "@anthropic-ai/sdk";
+import PostalMime from "postal-mime";
+import { extractWithClaude, mergeExtraction } from "../ingest/llm.ts";
+import { bodyText, parseEmail, type InboundEmail, type ParseResult } from "../ingest/parse.ts";
+import { applyEmailUpdate, createShipment, findByTracking, logEmail } from "./db.ts";
+import type { Env } from "./env.ts";
+
+export interface IngestOutcome {
+  outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error";
+  emailId: string;
+  result?: ParseResult;
+  shipmentIds: string[];
+  reason?: string;
+}
+
+/**
+ * Accepts mail only when it was forwarded by the configured Gmail account.
+ * Gmail auto-forwarding rewrites the envelope sender to an SRS-style
+ * `<user>+caf_=<dest>@gmail.com` address, so the forwarder's local part
+ * appears at the start of the envelope sender.
+ */
+export function isTrustedSender(envelopeFrom: string, forwarder: string | undefined, fromAddress: string): boolean {
+  if (!forwarder) return false;
+  const f = forwarder.toLowerCase();
+  const env = envelopeFrom.toLowerCase();
+  const [local, domain] = f.split("@");
+  if (env === f) return true;
+  if (domain && env.endsWith(`@${domain}`) && env.startsWith(`${local}+caf_`)) return true;
+  // Gmail's own forwarding-confirmation message comes straight from Google.
+  if (fromAddress.toLowerCase() === "forwarding-noreply@google.com" && env.endsWith("@google.com")) return true;
+  return false;
+}
+
+export async function parseRawEmail(raw: ArrayBuffer | ReadableStream | string, envelopeFrom: string, to: string): Promise<InboundEmail> {
+  const mail = await PostalMime.parse(raw);
+  return {
+    envelopeFrom,
+    to,
+    fromAddress: mail.from?.address ?? "",
+    fromName: mail.from?.name ?? "",
+    subject: mail.subject ?? "",
+    text: mail.text ?? "",
+    html: mail.html ?? "",
+    receivedAt: mail.date ? new Date(mail.date) : new Date(),
+  };
+}
+
+export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSenderCheck?: boolean } = {}): Promise<IngestOutcome> {
+  const emailId = crypto.randomUUID();
+  const log = (outcome: IngestOutcome["outcome"], result?: ParseResult, extra?: Record<string, unknown>) =>
+    logEmail(env.DB, {
+      id: emailId,
+      envelopeFrom: email.envelopeFrom,
+      fromHeader: `${email.fromName} <${email.fromAddress}>`,
+      subject: email.subject,
+      textBody: bodyText(email),
+      parseKind: result?.parser,
+      parseResult: result ? { ...result, ...extra } : extra,
+      outcome,
+    });
+
+  if (!opts.skipSenderCheck && !isTrustedSender(email.envelopeFrom, env.FORWARDER, email.fromAddress)) {
+    await log("rejected", undefined, { reason: "untrusted sender" });
+    return { outcome: "rejected", emailId, shipmentIds: [], reason: "untrusted sender" };
+  }
+
+  let result = parseEmail(email);
+
+  if (result.kind === "gmail_verification") {
+    // Surfaced in the web UI's email log; Dave clicks the link or enters the code.
+    console.log("Gmail forwarding verification", result.verification);
+    await log("verification", result);
+    return { outcome: "verification", emailId, result, shipmentIds: [] };
+  }
+
+  // Claude refines everything except clearly unrelated mail with no tracking numbers.
+  if (env.ANTHROPIC_API_KEY && (result.kind !== "unrelated" || /ship|track|deliver|order/i.test(email.subject))) {
+    try {
+      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+      const ai = await extractWithClaude(client, email, result);
+      if (ai) result = mergeExtraction(email, result, ai);
+    } catch (err) {
+      // Rule-based result still stands; note the failure for debugging.
+      console.error("Claude extraction failed", err);
+      result = { ...result, parser: `${result.parser}+claude_failed` };
+    }
+  }
+
+  if (result.kind === "unrelated" || result.shipments.length === 0) {
+    await log("ignored", result);
+    return { outcome: "ignored", emailId, result, shipmentIds: [] };
+  }
+
+  const ids: string[] = [];
+  let created = false;
+  for (const p of result.shipments) {
+    const existing = p.trackingNumber ? await findByTracking(env.DB, p.trackingNumber) : null;
+    if (existing) {
+      await applyEmailUpdate(env.DB, existing, p, emailId);
+      ids.push(existing.id);
+      continue;
+    }
+    // Carrier notices about a number we don't track yet still create an entry:
+    // that's how UPS My Choice / Informed Delivery packages get in.
+    const s = await createShipment(env.DB, {
+      title: p.title ?? p.merchant ?? p.trackingNumber ?? "Package",
+      carrier: p.carrier ?? null,
+      trackingNumber: p.trackingNumber ?? null,
+      direction: p.direction,
+      category: p.category ?? null,
+      merchant: p.merchant ?? null,
+      orderNumber: p.orderNumber ?? null,
+      status: p.status ?? "unknown",
+      statusText: p.statusText ?? null,
+      etaDate: p.etaDate ?? null,
+      etaSource: "email",
+      needsReview: p.confidence === "low",
+      createdVia: "email",
+      sourceEmailId: emailId,
+    });
+    ids.push(s.id);
+    created = true;
+  }
+
+  const outcome = created ? "created" : "updated";
+  await log(outcome, result);
+  return { outcome, emailId, result, shipmentIds: ids };
+}
+
+/** Cloudflare `email` handler entry point. */
+export async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<void> {
+  if (env.INGEST_ADDRESS && message.to.toLowerCase() !== env.INGEST_ADDRESS.toLowerCase()) {
+    message.setReject("Unknown recipient");
+    return;
+  }
+  try {
+    const email = await parseRawEmail(message.raw, message.from, message.to);
+    const r = await ingestEmail(env, email);
+    console.log(`email ${r.emailId}: ${r.outcome}`, r.shipmentIds);
+  } catch (err) {
+    // Never bounce back to Gmail (it would disable forwarding); just log.
+    console.error("email ingest failed", err);
+  }
+}
