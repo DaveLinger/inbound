@@ -139,9 +139,7 @@ struct PackageDetail: View {
                 LabeledContent(Carrier.label(s) ?? "Tracking number") {
                     HStack(spacing: 8) {
                         Text(n).monospaced().textSelection(.enabled)
-                        Button { Pasteboard.copy(n) } label: { Image(systemName: "doc.on.doc") }
-                            .buttonStyle(.borderless)
-                            .help("Copy tracking number")
+                        CopyButton(text: n, help: "Copy tracking number")
                     }
                 }
             }
