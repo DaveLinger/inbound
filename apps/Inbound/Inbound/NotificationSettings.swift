@@ -135,8 +135,8 @@ struct NotificationSettingsForm: View {
             }
             Section {
                 Toggle(isOn: $outgoing) {
-                    Text("Outgoing packages")
-                    Text("Also notify about packages you send, like returns and sales")
+                    Text("Include outgoing packages")
+                    Text("Packages you send, like returns and sales")
                 }
                 Toggle(isOn: $combine) {
                     Text("Combine updates")
