@@ -187,14 +187,16 @@ tests come from a real 1,609-package Deliveries export, and the 17TRACK tests ru
 | Worker, D1, cron, web app at `inbound.linger.dev` | ✅ Live |
 | Email intake: Gmail filter → Email Routing → parser | ✅ Live; ~19 of 20 real emails parsed right |
 | FedEx tracking | ✅ Live: events, ETA and delivery window |
-| USPS tracking | ⏳ Keys work, but USPS's 2026 access controls return 403; access request submitted. 17TRACK's USPS activation also requested |
-| UPS tracking | ⏳ Developer app held by UPS; 17TRACK fallback registered but not yet returning data |
+| USPS tracking | ⏳ Keys work, but USPS's 2026 access controls return 403; access request submitted. 17TRACK wants a paid plan for USPS, so not used |
+| UPS tracking | ✅ Through 17TRACK (UPS's own developer app is still held by UPS) |
 | 17TRACK fallback | ✅ Live on free credits (195 of 200 left); reads cost nothing |
 | Pirate Ship labels (receipt + BCC'd tracking email) | 🧪 Built and tested locally; waiting on a real label |
 | Deliveries import | ✅ Done: 1,524 packages imported from the real export |
 | Auto-archive, Mark delivered → Archive | ✅ Live |
 | Progress fill, redesigned detail panel, in-place editing | ✅ Live |
-| Native Mac + iPhone apps, push notifications | 🔜 Phase 4, after the Apple Developer account |
+| Native Mac + iPhone apps | ✅ Built (`apps/Inbound`); iPhone and Mac builds ship through TestFlight (`apps/Inbound/scripts/testflight.sh`) |
+| Amazon order checks in the apps | 🧪 Built; waiting on a real signed-in Amazon order page to tune the reader |
+| Push notifications | 🔜 Next: the Apple Developer account is active, so APNs is unblocked |
 | MCP server ("what's arriving today?"), stats from the imported history | 🔜 Next up |
 
 The **[build plan](PLAN.md)** has the research, the reasoning behind each decision, and the roadmap.

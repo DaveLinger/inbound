@@ -6,8 +6,10 @@ One SwiftUI project that builds a native app for both platforms from the same co
 
 `Inbound.xcodeproj` is generated from `project.yml`. After adding or removing Swift files, run `xcodegen` in this folder to regenerate it.
 
-- **Mac:** open the project in Xcode, choose the "My Mac" destination, and press Run. No Apple account is needed; the app is signed to run on this Mac only.
-- **iPhone:** in Xcode, open Signing & Capabilities, set Team to your free Apple ID's "Personal Team", plug in the phone, and press Run. Apps signed with a free account stop launching after 7 days, so run it from Xcode again each week.
+The project is signed with Dave's paid Apple Developer team (639MP5DV3C), with automatic signing. Xcode must be signed in to that Apple account (Settings → Accounts).
+
+- **Mac:** open the project in Xcode, choose the "My Mac" destination, and press Run.
+- **iPhone:** plug in the phone (or pair it over Wi-Fi once), choose it as the destination, and press Run. With the paid team, builds keep working for a year. For everyday testing, use TestFlight (below).
 
 From the command line:
 
@@ -53,4 +55,9 @@ internal group "Dave" automatically once Apple finishes processing (usually 5–
 - Archiving uses the App Store Connect API key at `~/.appstoreconnect/private_keys/AuthKey_L54YDT9VU7.p8`
   (App Manager role; never in the repo). Uploading signs with the Apple account signed in to Xcode,
   because only the Account Holder/Admin may use Apple's cloud distribution certificate.
-- The icon (`Assets.xcassets/AppIcon.appiconset/icon.png`) is a placeholder.
+- The icon is a placeholder: `icon.png` (iPhone, full-bleed 1024) and `mac-*.png` (Mac, rounded with
+  Apple's margin, 16–1024). Replace both when there's a real one.
+- On the phone: install TestFlight, sign in as dave@linger.com, and accept the invitation once. Turn on
+  Automatic Updates for Inbound in TestFlight so new builds install by themselves. The Mac build installs
+  through TestFlight for Mac the same way.
+- TestFlight builds expire after 90 days; any new upload resets that.
