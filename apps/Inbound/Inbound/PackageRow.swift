@@ -66,6 +66,8 @@ struct RowBackground: View {
         let pct = s.isDelivered ? 0 : (Fmt.progress(s) ?? 0)
         let fill = tint.fg.opacity(carrierColors ? 0.16 : 0.2)
         let dark = scheme == .dark
+        // The single-color rows want only a hint of it.
+        let k = carrierColors ? 1.0 : 0.5
         ZStack(alignment: .leading) {
             tint.bg
             GeometryReader { g in
@@ -73,15 +75,15 @@ struct RowBackground: View {
             }
             // A little light from above and shadow below, so each row reads as its own slip.
             LinearGradient(stops: [
-                .init(color: .white.opacity(dark ? 0.03 : 0.25), location: 0),
+                .init(color: .white.opacity(k * (dark ? 0.03 : 0.25)), location: 0),
                 .init(color: .clear, location: 0.25),
                 .init(color: .clear, location: 0.8),
-                .init(color: .black.opacity(dark ? 0.1 : 0.03), location: 1),
+                .init(color: .black.opacity(k * (dark ? 0.1 : 0.03)), location: 1),
             ], startPoint: .top, endPoint: .bottom)
             VStack(spacing: 0) {
-                Color.white.opacity(dark ? 0.05 : 0.5).frame(height: 1)
+                Color.white.opacity(k * (dark ? 0.05 : 0.5)).frame(height: 1)
                 Spacer(minLength: 0)
-                Color.black.opacity(dark ? 0.3 : 0.07).frame(height: 1)
+                Color.black.opacity(k * (dark ? 0.3 : 0.07)).frame(height: 1)
             }
             // The custom tint hides the list's own highlight, so mark the open package like the web does.
             if selected { Rectangle().strokeBorder(tint.fg, lineWidth: 2) }
