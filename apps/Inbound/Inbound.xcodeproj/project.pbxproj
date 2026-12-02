@@ -25,6 +25,7 @@
 		A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C77B180FB133DBA10F62D01 /* PackageDetail.swift */; };
 		BAA3C20BDC0B3D9652B65D9A /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCB7C3F68DA3395343D28AC /* RootView.swift */; };
 		C60FA6E73FB6E41E1FA3DA8D /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD5CA19D7B58AD4CC0DB3EC4 /* APIClient.swift */; };
+		D2A67924822268726F69495B /* NotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 752223AD553F310BCE865295 /* NotificationSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -47,6 +48,7 @@
 		304EE29A52BDF4BA53AE5220 /* AmazonParseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParseTests.swift; sourceTree = "<group>"; };
 		3E844652763CDDB1AEE53CBE /* EditForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditForms.swift; sourceTree = "<group>"; };
 		53C7F035F87177A9BCD6EBCD /* PackageRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageRow.swift; sourceTree = "<group>"; };
+		752223AD553F310BCE865295 /* NotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettings.swift; sourceTree = "<group>"; };
 		892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParse.swift; sourceTree = "<group>"; };
 		91639CB379A3821CA8EE307E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonChecker.swift; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				26DD53CDA2FC79C0E11D7830 /* Keychain.swift */,
 				D68D5C39BB3B3B12BFBE8516 /* ListScreens.swift */,
 				BEE5DE285383E222143F23E8 /* Models.swift */,
+				752223AD553F310BCE865295 /* NotificationSettings.swift */,
 				0C77B180FB133DBA10F62D01 /* PackageDetail.swift */,
 				53C7F035F87177A9BCD6EBCD /* PackageRow.swift */,
 				ADCB7C3F68DA3395343D28AC /* RootView.swift */,
@@ -229,6 +232,7 @@
 				399DEFA08BD00D63C9C7CDC2 /* Keychain.swift in Sources */,
 				517AE624DF85D94FC4EABAEB /* ListScreens.swift in Sources */,
 				253AC9912AAFEF18B7D245BB /* Models.swift in Sources */,
+				D2A67924822268726F69495B /* NotificationSettings.swift in Sources */,
 				A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */,
 				01B13ECC55D86A20B6F5957E /* PackageRow.swift in Sources */,
 				BAA3C20BDC0B3D9652B65D9A /* RootView.swift in Sources */,

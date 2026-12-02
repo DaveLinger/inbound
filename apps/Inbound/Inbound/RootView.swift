@@ -102,10 +102,11 @@ struct SettingsView: View {
                         #endif
                 }
                 FieldRow("Password") {
-                    SecureField("Password", text: $password, prompt: Text(model.hasPassword ? "Saved, type to change" : "Required"))
+                    SecureField("Password", text: $password, prompt: Text(model.hasPassword ? "Saved" : "Required"))
                         .textContentType(.password)
                         .onSubmit(connect)
                 }
+                accountButton
             } header: {
                 Text("Inbound server")
             } footer: {
@@ -113,25 +114,16 @@ struct SettingsView: View {
                     Text(error).foregroundStyle(.red)
                 } else if saved {
                     Text("Connected.").foregroundStyle(.secondary)
+                } else if !model.hasPassword {
+                    Text("The web address of your Inbound server and its password (the same one the web page asks for).")
+                } else if editing {
+                    Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
                 } else {
-                    Text(model.hasPassword
-                         ? "Connected to your Inbound server. The password is kept in the Keychain on this device. To change it, type the new one and choose Save and reconnect."
-                         : "The web address of your Inbound server and the password set on it (the same one the web page asks for).")
-                }
-            }
-            Section {
-                Button(action: connect) {
-                    HStack {
-                        Text(model.hasPassword ? "Save and reconnect" : "Connect")
-                        if busy { Spacer(); ProgressView().controlSize(.small) }
-                    }
-                }
-                .disabled(busy || password.isEmpty)
-                if model.hasPassword {
-                    Button("Sign out", role: .destructive) { model.signOut() }
+                    Text("To change the server or password, type over it.")
                 }
             }
             if full && model.isConfigured {
+                NotificationSettingsSection()
                 amazonSection
                 serverSections
                 Section {
@@ -142,7 +134,11 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
         .onAppear { if server.isEmpty { server = model.serverURL } }
+        .onChange(of: password) { if !password.isEmpty { saved = false; error = nil } }
         .task(id: model.isConfigured) {
             if full && model.isConfigured {
                 await amazon.refreshSession()
@@ -228,6 +224,26 @@ struct SettingsView: View {
             }
         } else {
             Section("Server") { ProgressView().frame(maxWidth: .infinity) }
+        }
+    }
+
+    /// Typed a new password, or changed the server address.
+    private var editing: Bool {
+        !password.isEmpty || (model.hasPassword && server.trimmingCharacters(in: .whitespaces) != model.serverURL)
+    }
+
+    /// One account action under the fields: Sign in when signed out, Save and reconnect while
+    /// editing, Sign out otherwise.
+    @ViewBuilder
+    private var accountButton: some View {
+        if busy {
+            HStack { Text(model.hasPassword ? "Reconnecting…" : "Signing in…").foregroundStyle(.secondary); Spacer(); ProgressView().controlSize(.small) }
+        } else if !model.hasPassword {
+            Button("Sign in", action: connect).disabled(password.isEmpty)
+        } else if editing {
+            Button("Save and reconnect", action: connect).disabled(password.isEmpty)
+        } else {
+            Button("Sign out", role: .destructive) { model.signOut() }
         }
     }
 
