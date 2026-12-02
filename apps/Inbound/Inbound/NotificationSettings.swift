@@ -91,6 +91,9 @@ struct NotificationSettingsScreen: View {
 struct NotificationSettingsForm: View {
     @AppStorage("notify.enabled") private var enabled = false
     @AppStorage("notify.outgoing") private var outgoing = false
+    /// One summary per check instead of one per package. The server groups what changed in the
+    /// same poll or email.
+    @AppStorage("notify.combine") private var combine = true
     @AppStorage("notify.quiet") private var quiet = false
     @AppStorage("notify.quietStart") private var quietStart = 22 * 60
     @AppStorage("notify.quietEnd") private var quietEnd = 7 * 60
@@ -127,6 +130,14 @@ struct NotificationSettingsForm: View {
                     Text("Outgoing packages")
                     Text("Also notify about packages you send, like returns and sales")
                 }
+                Toggle(isOn: $combine) {
+                    Text("Combine updates")
+                    Text(combine
+                         ? "Several packages changing at once send one notification, like \u{201C}3 packages out for delivery\u{201D}"
+                         : "Every package sends its own notification")
+                }
+            } footer: {
+                Text("Delivery problems always come through on their own.")
             }
             Section {
                 Toggle("Quiet hours", isOn: $quiet)
