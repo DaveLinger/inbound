@@ -43,6 +43,14 @@ struct MainTabs: View {
     @AppStorage("developerMode") private var developerMode = false
 
     var body: some View {
+        #if os(macOS)
+        MacRoot()
+        #else
+        tabs
+        #endif
+    }
+
+    private var tabs: some View {
         TabView {
             Tab("Packages", systemImage: "shippingbox") { PackagesScreen() }
             Tab("Archive", systemImage: "archivebox") { ArchiveScreen() }
@@ -58,6 +66,55 @@ struct MainTabs: View {
         .tabViewStyle(.sidebarAdaptable)
     }
 }
+
+#if os(macOS)
+/// The Mac window: sections on the left, the list in the middle, the package on the right. One
+/// split view for all three; a tab view's sidebar around per-tab split views fights over the space.
+struct MacRoot: View {
+    enum Pane: String, Hashable { case packages, archive, debug }
+
+    @Environment(AppModel.self) private var model
+    @AppStorage("developerMode") private var developerMode = false
+    @SceneStorage("section") private var section: Pane = .packages
+    @State private var packageSelection: String?
+    @State private var archiveSelection: String?
+    @State private var emailSelection: String?
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            List(selection: Binding<Pane?>(get: { section }, set: { if let p = $0 { section = p } })) {
+                Label("Packages", systemImage: "shippingbox").tag(Pane.packages)
+                Label("Archive", systemImage: "archivebox").tag(Pane.archive)
+                if developerMode {
+                    Label("Debug", systemImage: "ladybug").tag(Pane.debug)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+        } content: {
+            switch section {
+            case .packages: PackagesList(selection: $packageSelection)
+            case .archive: ArchiveList(selection: $archiveSelection)
+            case .debug: DebugList(selection: $emailSelection)
+            }
+        } detail: {
+            switch section {
+            case .packages: SelectedPackage(id: packageSelection, emptySymbol: "shippingbox")
+            case .archive: SelectedPackage(id: archiveSelection, emptySymbol: "archivebox")
+            case .debug: SelectedEmail(id: emailSelection)
+            }
+        }
+        .onChange(of: developerMode) { if !developerMode && section == .debug { section = .packages } }
+        .onChange(of: model.showingAdd) { if model.showingAdd { section = .packages } }
+        .sheet(isPresented: $model.showingAdd) {
+            AddPackageView { created in
+                section = .packages
+                packageSelection = created.id
+            }
+        }
+    }
+}
+#endif
 
 struct SignInView: View {
     var body: some View {

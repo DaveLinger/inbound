@@ -1,8 +1,28 @@
 import SwiftUI
 
+/// iPhone and iPad: the package list beside its detail. The Mac puts the same list in the middle
+/// column of MacRoot instead.
 struct PackagesScreen: View {
     @Environment(AppModel.self) private var model
     @State private var selection: String?
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            PackagesList(selection: $selection)
+        } detail: {
+            SelectedPackage(id: selection, emptySymbol: "shippingbox")
+        }
+        .navigationSplitViewStyle(.balanced)
+        .sheet(isPresented: $model.showingAdd) {
+            AddPackageView { created in selection = created.id }
+        }
+    }
+}
+
+struct PackagesList: View {
+    @Environment(AppModel.self) private var model
+    @Binding var selection: String?
     @State private var filter = "all"
 
     private var rows: [Shipment] {
@@ -18,9 +38,7 @@ struct PackagesScreen: View {
     }
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView {
-            List(selection: $selection) {
+        List(selection: $selection) {
                 ForEach(rows) { s in
                     PackageRow(s: s)
                         .tag(s.id)
@@ -56,23 +74,39 @@ struct PackagesScreen: View {
                     Button { model.showingAdd = true } label: { Label("Add Package", systemImage: "plus") }
                 }
             }
-        } detail: {
-            if let selection {
-                PackageDetail(id: selection)
-            } else {
-                ContentUnavailableView("No package selected", systemImage: "shippingbox")
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .sheet(isPresented: $model.showingAdd) {
-            AddPackageView { created in selection = created.id }
+    }
+}
+
+/// The detail column: the selected package, or a placeholder.
+struct SelectedPackage: View {
+    let id: String?
+    let emptySymbol: String
+
+    var body: some View {
+        if let id {
+            PackageDetail(id: id)
+        } else {
+            ContentUnavailableView("No package selected", systemImage: emptySymbol)
         }
     }
 }
 
 struct ArchiveScreen: View {
-    @Environment(AppModel.self) private var model
     @State private var selection: String?
+
+    var body: some View {
+        NavigationSplitView {
+            ArchiveList(selection: $selection)
+        } detail: {
+            SelectedPackage(id: selection, emptySymbol: "archivebox")
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+}
+
+struct ArchiveList: View {
+    @Environment(AppModel.self) private var model
+    @Binding var selection: String?
     @State private var query = ""
 
     /// Every word must appear somewhere: name, store, recipient, numbers, carrier or item names.
@@ -94,10 +128,8 @@ struct ArchiveScreen: View {
     }
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView {
-            let groups = groups
-            List(selection: $selection) {
+        let groups = groups
+        List(selection: $selection) {
                 ForEach(groups, id: \.month) { g in
                     Section(g.month) {
                         ForEach(g.rows) { s in
@@ -126,15 +158,7 @@ struct ArchiveScreen: View {
             .refreshable { await model.loadArchive() }
             .screenTitle("Archive")
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
-        } detail: {
-            if let selection {
-                PackageDetail(id: selection)
-            } else {
-                ContentUnavailableView("No package selected", systemImage: "archivebox")
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .task { if !model.archiveLoaded { await model.loadArchive() } }
+            .task { if !model.archiveLoaded { await model.loadArchive() } }
     }
 }
 

@@ -3,13 +3,38 @@ import SwiftUI
 /// Developer mode only: failing lookups and the emails the server received, with what the parser
 /// made of each. Regular use never needs any of this.
 struct DebugScreen: View {
-    @Environment(AppModel.self) private var model
-    @Environment(AmazonChecker.self) private var amazon
     @State private var selection: String?
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            DebugList(selection: $selection)
+        } detail: {
+            SelectedEmail(id: selection)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+}
+
+struct SelectedEmail: View {
+    @Environment(AppModel.self) private var model
+    let id: String?
+
+    var body: some View {
+        if let id, let e = model.emails.first(where: { $0.id == id }) {
+            EmailDetail(e: e)
+        } else {
+            ContentUnavailableView("No email selected", systemImage: "envelope")
+        }
+    }
+}
+
+struct DebugList: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AmazonChecker.self) private var amazon
+    @Binding var selection: String?
+
+    var body: some View {
+        List(selection: $selection) {
                 if let e = model.lastError {
                     Section("App") {
                         Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -68,15 +93,7 @@ struct DebugScreen: View {
                     Button { Task { await reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
             }
-        } detail: {
-            if let id = selection, let e = model.emails.first(where: { $0.id == id }) {
-                EmailDetail(e: e)
-            } else {
-                ContentUnavailableView("No email selected", systemImage: "envelope")
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .task { await reload() }
+            .task { await reload() }
     }
 
     /// Writes the last Amazon page to a temporary file for the share sheet.
