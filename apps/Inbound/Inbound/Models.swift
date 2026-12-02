@@ -106,3 +106,47 @@ extension JSONDecoder {
         return d
     }()
 }
+
+/// `/api/status`: what the server is set up with. Keys are yes/no only.
+struct ServerStatus: Codable {
+    struct Keys: Codable {
+        var fedex: Bool
+        var ups: Bool
+        var usps: Bool
+        var anthropic: Bool
+        var seventeenTrack: Bool
+    }
+    struct ClientState: Codable {
+        var value: String
+        var detail: String?
+        var updatedAt: String
+    }
+    struct Problem: Codable, Identifiable {
+        var id: String
+        var title: String
+        var carrier: String?
+        var trackingNumber: String?
+        var lastPollError: String?
+        var lastPolledAt: String?
+        var clientError: String?
+        var clientCheckedAt: String?
+    }
+    var keys: Keys
+    var carrierEnv: String
+    var ingestAddress: String?
+    var autoArchiveDays: Int
+    var amazon: ClientState?
+    var problems: [Problem]
+}
+
+/// One row of `/api/emails`: what came in and what the parser made of it.
+struct InboundEmailLog: Codable, Identifiable, Hashable {
+    var id: String
+    var receivedAt: String
+    var envelopeFrom: String?
+    var fromHeader: String?
+    var subject: String?
+    var parseKind: String?
+    var parseResult: String?
+    var outcome: String?
+}

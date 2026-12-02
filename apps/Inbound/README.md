@@ -34,5 +34,7 @@ open --env INBOUND_SERVER=http://localhost:8788 --env INBOUND_PASSWORD=<test pas
 | `ListScreens.swift` | Packages (with an In/Out filter) and Archive (search, grouped by month) |
 | `PackageDetail.swift` | Facts, items, tracking history, and actions |
 | `EditForms.swift` | Add a package (with a live carrier check) and edit one |
+| `RootView.swift` | Tabs, sign-in, and Settings (server keys status, forwarding address, developer mode) |
+| `DebugScreen.swift` | Developer mode's Debug tab: failing lookups and received emails with their parse results |
 
-Next up: Amazon sign-in and the hidden-browser order checks (PLAN.md, *Amazon tracking from the apps*), plus the server-key status and developer mode in Settings.
+Next up: Amazon sign-in and the hidden-browser order checks (PLAN.md, *Amazon tracking from the apps*).

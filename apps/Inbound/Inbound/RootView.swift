@@ -28,10 +28,15 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    @AppStorage("developerMode") private var developerMode = false
+
     var body: some View {
         TabView {
             Tab("Packages", systemImage: "shippingbox") { PackagesScreen() }
             Tab("Archive", systemImage: "archivebox") { ArchiveScreen() }
+            if developerMode {
+                Tab("Debug", systemImage: "ladybug") { DebugScreen() }
+            }
             #if os(iOS)
             Tab("Settings", systemImage: "gearshape") {
                 NavigationStack { SettingsView().navigationTitle("Settings") }
@@ -52,7 +57,7 @@ struct SignInView: View {
             Text("Sign in to your Inbound server to see your packages.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            SettingsView()
+            SettingsView(full: false)
                 .frame(maxWidth: 420)
         }
         .padding()
@@ -61,7 +66,10 @@ struct SignInView: View {
 }
 
 struct SettingsView: View {
+    /// false on the sign-in screen: just the server address and password.
+    var full = true
     @Environment(AppModel.self) private var model
+    @AppStorage("developerMode") private var developerMode = false
     @State private var server = ""
     @State private var password = ""
     @State private var busy = false
@@ -99,9 +107,53 @@ struct SettingsView: View {
                     Button("Sign out", role: .destructive) { model.signOut() }
                 }
             }
+            if full && model.isConfigured {
+                serverSections
+                Section {
+                    Toggle("Developer mode", isOn: $developerMode)
+                } footer: {
+                    Text("Adds a Debug tab with the emails Inbound received and any lookups that are failing.")
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear { if server.isEmpty { server = model.serverURL } }
+        .task(id: model.isConfigured) { if full && model.isConfigured { await model.loadStatus() } }
+    }
+
+    @ViewBuilder
+    private var serverSections: some View {
+        if let st = model.status {
+            if let addr = st.ingestAddress {
+                Section {
+                    LabeledContent("Forward to") {
+                        HStack(spacing: 8) {
+                            Text(addr).textSelection(.enabled)
+                            Button { Pasteboard.copy(addr) } label: { Image(systemName: "doc.on.doc") }
+                                .buttonStyle(.borderless)
+                                .help("Copy address")
+                        }
+                    }
+                } header: {
+                    Text("Shipping emails")
+                } footer: {
+                    Text("Forward shipping and order emails here and Inbound adds the packages.")
+                }
+            }
+            Section {
+                KeyRow(name: "FedEx", detail: "Tracking", set: st.keys.fedex)
+                KeyRow(name: "UPS", detail: "Tracking", set: st.keys.ups)
+                KeyRow(name: "USPS", detail: "Tracking", set: st.keys.usps)
+                KeyRow(name: "Anthropic", detail: "Reads shipping emails", set: st.keys.anthropic)
+                KeyRow(name: "17TRACK", detail: "Fallback tracking", set: st.keys.seventeenTrack)
+            } header: {
+                Text("Server keys")
+            } footer: {
+                Text("Keys live on the server as Cloudflare secrets and are never sent to the app. Change them with `wrangler secret put`.")
+            }
+        } else {
+            Section("Server") { ProgressView().frame(maxWidth: .infinity) }
+        }
     }
 
     private func connect() {
@@ -118,5 +170,24 @@ struct SettingsView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+struct KeyRow: View {
+    let name: String
+    let detail: String
+    let set: Bool
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Label(set ? "Set" : "Not set", systemImage: set ? "checkmark.circle.fill" : "minus.circle")
+                .foregroundStyle(set ? .green : .secondary)
+        }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }

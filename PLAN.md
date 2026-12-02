@@ -130,10 +130,10 @@ A quick test with **one CLI script that tracks one UPS and one FedEx number** se
 
 `apps/Inbound`: one SwiftUI project (XcodeGen, `project.yml`) that builds for both Mac and iPhone from the same code, with a native UI rather than a web view. It runs without the paid Apple account: the Mac build is signed to run locally, and the iPhone uses a free Personal Team with a rebuild every 7 days. No push until the paid account. Built so far: sign-in (Keychain), Packages with an In/Out filter, Archive with search and month groups, package detail (facts, items, tracking history), add with a live carrier check, edit, mark delivered, archive, delete, and a carrier "check now". Amazon checks run mostly while the app is open; more background work is a later question.
 
-Next, in Settings:
-- **Amazon:** sign in through an in-app browser, then run the hidden-browser order checks.
-- **Server keys:** a read-only status of which keys the server has (FedEx, UPS, USPS, Anthropic). The keys stay Worker secrets, set with `wrangler secret put`, and are never typed into the app (decision pending, Dave).
-- **Developer mode:** a toggle that adds a Debug section with the Emails list, poll errors and Amazon read errors. Regular users never need the Emails list.
+Settings:
+- **Amazon (next):** sign in through an in-app browser, then run the hidden-browser order checks.
+- **Server keys (built 2026-12-01; decided: status only):** Settings shows which keys the server has (FedEx, UPS, USPS, Anthropic, 17TRACK) via `GET /api/status`, which returns yes/no only. The keys stay Worker secrets, set with `wrangler secret put`, and are never typed into the app. Settings also shows the forwarding address.
+- **Developer mode (built 2026-12-01):** a Settings toggle that adds a Debug tab with failing lookups (`/api/status` `problems`) and the Emails list with each parse result. Regular users never need the Emails list.
 
 ### Amazon tracking from the apps
 

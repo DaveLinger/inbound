@@ -516,6 +516,19 @@ export async function logEmail(db: D1Database, e: EmailLog) {
     .run();
 }
 
+/** Active packages whose last carrier lookup or app read failed: the Debug screen's error list. */
+export async function packagesWithErrors(db: D1Database) {
+  const { results } = await db
+    .prepare(
+      `SELECT id, title, carrier, tracking_number, last_poll_error, last_polled_at, client_error, client_checked_at
+         FROM shipments
+        WHERE archived_at IS NULL AND (last_poll_error IS NOT NULL OR client_error IS NOT NULL)
+        ORDER BY julianday(COALESCE(last_polled_at, client_checked_at)) DESC`,
+    )
+    .all();
+  return results;
+}
+
 export async function recentEmails(db: D1Database, limit = 50) {
   const { results } = await db
     .prepare(

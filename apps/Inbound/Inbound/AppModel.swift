@@ -113,6 +113,21 @@ final class AppModel {
         if let i = archived.firstIndex(where: { $0.id == s.id }) { archived[i] = s }
     }
 
+    // MARK: Settings and Debug
+
+    var status: ServerStatus?
+    var emails: [InboundEmailLog] = []
+
+    func loadStatus() async {
+        guard let c = client else { return }
+        do { status = try await c.get("/api/status") } catch { lastError = error.localizedDescription }
+    }
+
+    func loadEmails() async {
+        guard let c = client else { return }
+        do { emails = try await c.get("/api/emails") } catch { lastError = error.localizedDescription }
+    }
+
     // MARK: Actions
 
     struct NewPackage: Encodable {

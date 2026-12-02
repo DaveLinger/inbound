@@ -219,11 +219,6 @@ struct PackageDetail: View {
         }
     }
 
-    /// "FedEx Delivery Manager" from "FedEx Delivery Manager <TrackingUpdates@fedex.com>".
-    private func senderName(_ from: String) -> String {
-        let name = from.split(separator: "<").first.map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
-        return (name?.isEmpty == false ? name : nil) ?? from
-    }
 }
 
 /// A rounded group of rows, the same on iPhone and Mac.

@@ -17,6 +17,7 @@ import {
   getShipment,
   insertImported,
   listShipments,
+  packagesWithErrors,
   recentEmails,
   updateShipment,
   type EditableField,
@@ -198,6 +199,29 @@ app.post("/api/shipments/:id/client-update", async (c) => {
   return c.json({ shipment: poll ? await getShipment(c.env.DB, s.id) : fresh, ...note, poll });
 });
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
+
+/**
+ * For the apps' Settings and Debug screens: which keys the server has (yes or no, never the
+ * values; they stay Worker secrets), where to forward mail, and packages whose lookups fail.
+ */
+app.get("/api/status", async (c) => {
+  const e = c.env;
+  const [amazon, problems] = await Promise.all([getClientState(e.DB, "amazon"), packagesWithErrors(e.DB)]);
+  return c.json({
+    keys: {
+      fedex: !!(e.FEDEX_CLIENT_ID && e.FEDEX_CLIENT_SECRET),
+      ups: !!(e.UPS_CLIENT_ID && e.UPS_CLIENT_SECRET),
+      usps: !!(e.USPS_CLIENT_ID && e.USPS_CLIENT_SECRET),
+      anthropic: !!e.ANTHROPIC_API_KEY,
+      seventeen_track: !!e.SEVENTEEN_TRACK_KEY,
+    },
+    carrier_env: e.CARRIER_ENV ?? "production",
+    ingest_address: e.INGEST_ADDRESS ?? null,
+    auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 3),
+    amazon,
+    problems,
+  });
+});
 
 /** Remaining 17TRACK credits (each fallback registration spends one). */
 app.get("/api/17track/quota", async (c) => {

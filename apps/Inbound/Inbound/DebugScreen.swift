@@ -1,0 +1,149 @@
+import SwiftUI
+
+/// Developer mode only: failing lookups and the emails the server received, with what the parser
+/// made of each. Regular use never needs any of this.
+struct DebugScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: String?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                if let e = model.lastError {
+                    Section("App") {
+                        Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    }
+                }
+                Section {
+                    if let problems = model.status?.problems, !problems.isEmpty {
+                        ForEach(problems) { p in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.title).font(.headline).lineLimit(1)
+                                Text(p.lastPollError ?? p.clientError ?? "").font(.subheadline).foregroundStyle(.red)
+                                Text([Carrier.name(p.carrier), p.trackingNumber, Fmt.instant(p.lastPolledAt ?? p.clientCheckedAt).map(Fmt.friendlyDay)]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    } else {
+                        Text("None").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Failing lookups")
+                }
+                Section("Recent emails") {
+                    ForEach(model.emails) { e in
+                        EmailRow(e: e).tag(e.id)
+                    }
+                }
+            }
+            .navigationTitle("Debug")
+            .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
+            .refreshable { await reload() }
+            .toolbar {
+                ToolbarItem {
+                    Button { Task { await reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                }
+            }
+        } detail: {
+            if let id = selection, let e = model.emails.first(where: { $0.id == id }) {
+                EmailDetail(e: e)
+            } else {
+                ContentUnavailableView("No email selected", systemImage: "envelope")
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .task { await reload() }
+    }
+
+    private func reload() async {
+        async let a: Void = model.loadStatus()
+        async let b: Void = model.loadEmails()
+        _ = await (a, b)
+    }
+}
+
+private struct EmailRow: View {
+    let e: InboundEmailLog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(e.subject ?? "(no subject)").font(.headline).lineLimit(1)
+                Spacer()
+                if let o = e.outcome { OutcomeTag(outcome: o) }
+            }
+            Text(senderName(e.fromHeader ?? e.envelopeFrom ?? "")).font(.subheadline).lineLimit(1)
+            Text([Fmt.instant(e.receivedAt).map { Fmt.friendlyDay($0) + ", " + $0.formatted(date: .omitted, time: .shortened) }, e.parseKind]
+                .compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct OutcomeTag: View {
+    let outcome: String
+
+    var body: some View {
+        let color: Color = switch outcome {
+        case "created": .green
+        case "updated": .blue
+        case "error", "rejected": .red
+        default: .secondary
+        }
+        Text(outcome)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .overlay(Capsule().stroke(color.opacity(0.6)))
+    }
+}
+
+private struct EmailDetail: View {
+    let e: InboundEmailLog
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Card {
+                    LabeledContent("Subject") { Text(e.subject ?? "").multilineTextAlignment(.trailing).textSelection(.enabled) }
+                    LabeledContent("From") { Text(e.fromHeader ?? "").multilineTextAlignment(.trailing).textSelection(.enabled) }
+                    if let env = e.envelopeFrom { LabeledContent("Envelope") { Text(env).lineLimit(1).truncationMode(.middle) } }
+                    if let d = Fmt.instant(e.receivedAt) { LabeledContent("Received", value: d.formatted(date: .abbreviated, time: .standard)) }
+                    if let k = e.parseKind { LabeledContent("Parser", value: k) }
+                    if let o = e.outcome { LabeledContent("Outcome", value: o) }
+                }
+                Card(title: "Parse result") {
+                    Text(pretty(e.parseResult))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding()
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(e.subject ?? "Email")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func pretty(_ json: String?) -> String {
+        guard let json, let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data),
+              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let s = String(data: out, encoding: .utf8) else { return json ?? "(none)" }
+        return s
+    }
+}
+
+/// "FedEx Delivery Manager" from "FedEx Delivery Manager <TrackingUpdates@fedex.com>".
+func senderName(_ from: String) -> String {
+    let name = from.split(separator: "<").first.map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+    return (name?.isEmpty == false ? name : nil) ?? from
+}
