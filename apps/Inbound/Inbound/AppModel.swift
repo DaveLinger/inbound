@@ -74,6 +74,13 @@ final class AppModel {
 
     // MARK: Loading
 
+    /// A request SwiftUI dropped (the view went away, or a newer refresh replaced it) isn't an
+    /// error worth showing; macOS words it as "cancelled".
+    private func report(_ error: Error) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        lastError = error.localizedDescription
+    }
+
     func load() async {
         guard let c = client else { return }
         loading = true
@@ -84,7 +91,7 @@ final class AppModel {
             lastError = nil
             lastLoaded = .now
         } catch {
-            lastError = error.localizedDescription
+            report(error)
         }
     }
 
@@ -94,7 +101,7 @@ final class AppModel {
             archived = try await c.get("/api/shipments?archived=1")
             archiveLoaded = true
         } catch {
-            lastError = error.localizedDescription
+            report(error)
         }
     }
 
@@ -127,7 +134,7 @@ final class AppModel {
 
     func loadStatus() async {
         guard let c = client else { return }
-        do { status = try await c.get("/api/status") } catch { lastError = error.localizedDescription }
+        do { status = try await c.get("/api/status") } catch { report(error) }
     }
 
     var settings: ServerSettings?
@@ -150,7 +157,7 @@ final class AppModel {
 
     func loadEmails() async {
         guard let c = client else { return }
-        do { emails = try await c.get("/api/emails") } catch { lastError = error.localizedDescription }
+        do { emails = try await c.get("/api/emails") } catch { report(error) }
     }
 
     // MARK: Amazon (read on this device; only parsed fields go to the server)
@@ -229,7 +236,7 @@ final class AppModel {
             _ = try await f(try api())
             lastError = nil
         } catch {
-            lastError = error.localizedDescription
+            report(error)
         }
         await load()
     }
