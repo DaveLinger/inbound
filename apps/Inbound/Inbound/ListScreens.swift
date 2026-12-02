@@ -87,6 +87,11 @@ struct SelectedPackage: View {
             PackageDetail(id: id)
         } else {
             ContentUnavailableView("No package selected", systemImage: emptySymbol)
+                #if os(macOS)
+                // The Mac's three-column split gives the detail a leading inset as wide as the sidebar.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea(.container, edges: .leading)
+                #endif
         }
     }
 }

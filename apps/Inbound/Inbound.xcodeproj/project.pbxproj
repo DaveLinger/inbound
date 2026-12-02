@@ -11,6 +11,7 @@
 		253AC9912AAFEF18B7D245BB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE5DE285383E222143F23E8 /* Models.swift */; };
 		26C3359F6642ED0D38F33D68 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C910061BAA8C8993351E8B9B /* Assets.xcassets */; };
 		317A3AEF8BC580139205B802 /* InboundApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6C3504E65B0D04A237E6E0B /* InboundApp.swift */; };
+		357D198F11E84B8B7BB8E46B /* OpenAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C84E51CF0CC91C0F67FAAA3 /* OpenAtLogin.swift */; };
 		399DEFA08BD00D63C9C7CDC2 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DD53CDA2FC79C0E11D7830 /* Keychain.swift */; };
 		41448F4CFF69C39C584093F5 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DA66D4FFC927CE9887BF5A /* Push.swift */; };
 		43187E7287FBA9686E387F37 /* EditForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E844652763CDDB1AEE53CBE /* EditForms.swift */; };
@@ -57,6 +58,7 @@
 		752223AD553F310BCE865295 /* NotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettings.swift; sourceTree = "<group>"; };
 		855786A7DAC8848DAB1ADB81 /* ServerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSettings.swift; sourceTree = "<group>"; };
 		892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParse.swift; sourceTree = "<group>"; };
+		8C84E51CF0CC91C0F67FAAA3 /* OpenAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAtLogin.swift; sourceTree = "<group>"; };
 		91639CB379A3821CA8EE307E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonChecker.swift; sourceTree = "<group>"; };
 		A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonWeb.swift; sourceTree = "<group>"; };
@@ -122,6 +124,7 @@
 				D68D5C39BB3B3B12BFBE8516 /* ListScreens.swift */,
 				BEE5DE285383E222143F23E8 /* Models.swift */,
 				752223AD553F310BCE865295 /* NotificationSettings.swift */,
+				8C84E51CF0CC91C0F67FAAA3 /* OpenAtLogin.swift */,
 				0C77B180FB133DBA10F62D01 /* PackageDetail.swift */,
 				53C7F035F87177A9BCD6EBCD /* PackageRow.swift */,
 				04DA66D4FFC927CE9887BF5A /* Push.swift */,
@@ -255,6 +258,7 @@
 				517AE624DF85D94FC4EABAEB /* ListScreens.swift in Sources */,
 				253AC9912AAFEF18B7D245BB /* Models.swift in Sources */,
 				D2A67924822268726F69495B /* NotificationSettings.swift in Sources */,
+				357D198F11E84B8B7BB8E46B /* OpenAtLogin.swift in Sources */,
 				A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */,
 				01B13ECC55D86A20B6F5957E /* PackageRow.swift in Sources */,
 				41448F4CFF69C39C584093F5 /* Push.swift in Sources */,

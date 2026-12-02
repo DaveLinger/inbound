@@ -8,7 +8,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.isConfigured {
+            if model.isConfigured && !model.cantReach {
                 MainTabs()
             } else {
                 SignInView()
@@ -136,15 +136,25 @@ struct MacRoot: View {
 #endif
 
 struct SignInView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "shippingbox.fill")
                 .font(.system(size: 48))
                 .foregroundStyle(.tint)
             Text("Inbound").font(.largeTitle.bold())
-            Text("Sign in to your Inbound server to see your packages.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            if model.isConfigured, model.cantReach {
+                Label("Couldn't reach \(model.serverURL): \(model.lastError ?? "")", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+                Button("Try again") { Task { await model.load() } }
+                    .disabled(model.loading)
+            } else {
+                Text("Sign in to your Inbound server to see your packages.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
             SettingsView(full: false)
                 .frame(maxWidth: 420)
         }
@@ -202,6 +212,9 @@ struct SettingsView: View {
                 NotificationSettingsSection()
                 amazonSection
                 serverSections
+                #if os(macOS)
+                Section { OpenAtLoginToggle() }
+                #endif
                 Section {
                     Toggle("Developer mode", isOn: $developerMode)
                 }

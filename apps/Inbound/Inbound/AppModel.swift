@@ -20,6 +20,8 @@ final class AppModel {
     var showingAdd = false
 
     var isConfigured: Bool { hasPassword && URL(string: serverURL) != nil }
+    /// Signed in, but the server hasn't answered once since launch: show sign-in instead of empty lists.
+    var cantReach: Bool { lastLoaded == nil && lastError != nil }
 
     init() {
         #if DEBUG
