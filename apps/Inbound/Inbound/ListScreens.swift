@@ -148,7 +148,15 @@ struct ArchiveList: View {
                 }
             }
             .listStyle(.plain)
+            #if os(macOS)
+            // A toolbar search field turns the list's title near-black on macOS 26, so the Mac's sits
+            // at the top of the list instead.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SearchBox(text: $query, prompt: "Search \(model.archived.count.formatted()) packages")
+            }
+            #else
             .searchable(text: $query, prompt: "Search \(model.archived.count.formatted()) packages")
+            #endif
             .overlay {
                 if !model.archiveLoaded {
                     ProgressView()
@@ -166,6 +174,32 @@ struct ArchiveList: View {
             .task { if !model.archiveLoaded { await model.loadArchive() } }
     }
 }
+
+#if os(macOS)
+/// A search field for the top of a list column.
+struct SearchBox: View {
+    @Binding var text: String
+    var prompt: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text).textFieldStyle(.plain)
+            if !text.isEmpty {
+                Button { text = "" } label: { Label("Clear search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.quaternary.opacity(0.6), in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}
+#endif
 
 struct ErrorBanner: View {
     @Environment(AppModel.self) private var model
