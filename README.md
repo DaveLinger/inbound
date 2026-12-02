@@ -150,7 +150,7 @@ There's a web app, and native Mac and iPhone apps built from one SwiftUI project
 > is on Cloudflare.
 
 ```sh
-git clone git@github.com:DaveLinger/inbound.git && cd inbound
+git clone https://github.com/DaveLinger/inbound.git && cd inbound
 npm install
 npx wrangler login
 npm run deploy                           # creates the Worker and its database, prints its URL
@@ -163,8 +163,10 @@ UPS, USPS, a free 17TRACK key for backup tracking, Anthropic for reading emails)
 address and your name. Each key is tried as you save it. Notifications go through the shared push
 relay, so they work with no Apple account of your own.
 
-<!-- Once this repo is public, a one-click deploy works too:
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DaveLinger/inbound) -->
+Or deploy in one click. Cloudflare copies the repo to your GitHub, creates the database, asks for
+the password, and redeploys whenever you pull in updates:
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DaveLinger/inbound)
 
 Then point Gmail at it: **Settings → Forwarding** → add your Inbound address, and create a filter
 (**Has the words**) that forwards matching mail to it. This is the one Dave uses:

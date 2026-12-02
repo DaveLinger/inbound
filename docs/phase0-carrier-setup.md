@@ -3,7 +3,7 @@
 Goal: each carrier returns real tracking data for one of your packages.
 
 ```bash
-cp .env.example .env      # then fill in the keys below
+cp carriers.env.example .env      # then fill in the keys below
 npm run track -- --save <ups#> <fedex#> <usps#>
 ```
 

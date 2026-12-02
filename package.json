@@ -28,6 +28,12 @@
     "postal-mime": "^2.7.6",
     "zod": "^4.6.7"
   },
+  "cloudflare": {
+    "bindings": {
+      "APP_PASSWORD": { "description": "The password the Inbound apps and web page ask for. Make it long, for example from `openssl rand -base64 24`. Carrier keys and everything else go in the app's **Settings** after you sign in." },
+      "DB": { "description": "Inbound's database. The Worker sets up its tables on the first request." }
+    }
+  },
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261129.1": true
