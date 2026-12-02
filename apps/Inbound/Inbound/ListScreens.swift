@@ -38,7 +38,7 @@ struct PackagesScreen: View {
             }
             .safeAreaInset(edge: .bottom) { ErrorBanner() }
             .refreshable { await model.load() }
-            .navigationTitle(title)
+            .screenTitle(title)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .toolbar {
                 ToolbarItem {
@@ -124,7 +124,7 @@ struct ArchiveScreen: View {
                 }
             }
             .refreshable { await model.loadArchive() }
-            .navigationTitle("Archive")
+            .screenTitle("Archive")
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
         } detail: {
             if let selection {
@@ -193,6 +193,18 @@ enum Pasteboard {
         NSPasteboard.general.setString(s, forType: .string)
         #else
         UIPasteboard.general.string = s
+        #endif
+    }
+}
+
+extension View {
+    /// A tab's top-level title. On iPhone it sits large on the same row as the toolbar buttons,
+    /// instead of on its own line below them.
+    func screenTitle(_ title: String) -> some View {
+        #if os(iOS)
+        navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+        #else
+        navigationTitle(title)
         #endif
     }
 }

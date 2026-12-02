@@ -38,7 +38,7 @@ struct DebugScreen: View {
                     }
                 }
             }
-            .navigationTitle("Debug")
+            .screenTitle("Debug")
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .refreshable { await reload() }
             .toolbar {

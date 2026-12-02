@@ -39,7 +39,7 @@ struct MainTabs: View {
             }
             #if os(iOS)
             Tab("Settings", systemImage: "gearshape") {
-                NavigationStack { SettingsView().navigationTitle("Settings") }
+                NavigationStack { SettingsView().screenTitle("Settings") }
             }
             #endif
         }
