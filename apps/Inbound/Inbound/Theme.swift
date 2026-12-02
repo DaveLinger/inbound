@@ -11,7 +11,14 @@ struct Tint {
     static let out = Tint(fg: Color(light: 0x2f7d4f, dark: 0x7fd3a0), bg: Color(light: 0xe5f4ea, dark: 0x16301f))
     static let other = Tint(fg: Color(light: 0x4a4842, dark: 0xc9c5bd), bg: Color(light: 0xefede8, dark: 0x262422))
 
-    static func of(_ s: Shipment) -> Tint {
+    /// With carrier colors off: every row on the same warm surface.
+    static let neutral = Tint(fg: Color(light: 0x2a2722, dark: 0xf4f0e9), bg: Color(light: 0xf7f4ee, dark: 0x242320))
+
+    /// The setting's key; on unless turned off.
+    static let carrierColorsKey = "carrierColors"
+
+    static func of(_ s: Shipment, carrierColors: Bool = true) -> Tint {
+        if !carrierColors { return .neutral }
         if s.isOutbound { return .out }
         switch s.carrier {
         case "ups": return .ups
@@ -19,6 +26,58 @@ struct Tint {
         case "usps": return .usps
         default: return .other
         }
+    }
+}
+
+/// Where a package stands, for the status tag shown when carrier colors are off.
+enum StatusKind {
+    case label, transit, outForDelivery, delivered, problem
+
+    static func of(_ s: Shipment) -> StatusKind {
+        if s.isDelivered { return .delivered }
+        if s.status == "exception" { return .problem }
+        if s.status == "out_for_delivery" { return .outForDelivery }
+        if let d = Fmt.daysUntil(s.etaDate), d < 0 { return .problem }
+        if s.status == "label_created" { return .label }
+        return .transit
+    }
+
+    func label(_ s: Shipment) -> String {
+        switch self {
+        case .label: "Label created"
+        case .transit: "In transit"
+        case .outForDelivery: "Out for delivery"
+        case .delivered: "Delivered"
+        case .problem: s.status == "exception" ? "Exception" : "Late"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .label: Color(light: 0x5c5850, dark: 0xb8b0a5)
+        case .transit: Color(light: 0x2e5c70, dark: 0xb0ccd8)
+        case .outForDelivery: Color(light: 0x8a5a00, dark: 0xf3c577)
+        case .delivered: Color(light: 0x2f6b3a, dark: 0xafceae)
+        case .problem: Color(light: 0xa1352b, dark: 0xf1afa9)
+        }
+    }
+}
+
+/// A colored pill for the status, like "• Out for delivery".
+struct StatusTag: View {
+    let s: Shipment
+
+    var body: some View {
+        let k = StatusKind.of(s)
+        HStack(spacing: 5) {
+            Circle().frame(width: 5, height: 5)
+            Text(k.label(s))
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(k.color)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(k.color.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
     }
 }
 

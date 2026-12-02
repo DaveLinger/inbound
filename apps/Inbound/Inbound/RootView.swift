@@ -172,6 +172,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AmazonChecker.self) private var amazon
     @AppStorage("developerMode") private var developerMode = false
+    @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
     @State private var amazonSignIn = false
     @State private var editingSetting: SettingEdit?
     @State private var server = ""
@@ -216,6 +217,11 @@ struct SettingsView: View {
                 NotificationSettingsSection()
                 amazonSection
                 serverSections
+                Section {
+                    Toggle("Color by carrier", isOn: $carrierColors)
+                } footer: {
+                    Text("Off: every package looks the same, with a colored tag for its status.")
+                }
                 #if os(macOS)
                 Section { OpenAtLoginToggle() }
                 #endif

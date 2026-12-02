@@ -4,9 +4,10 @@ import SwiftUI
 /// left to right as the package travels. Outgoing packages sit on the right.
 struct PackageRow: View {
     let s: Shipment
+    @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
 
     var body: some View {
-        let tint = Tint.of(s)
+        let tint = Tint.of(s, carrierColors: carrierColors)
         HStack(spacing: 12) {
             if !s.isOutbound { badge }
             VStack(alignment: s.isOutbound ? .trailing : .leading, spacing: 2) {
@@ -15,7 +16,15 @@ struct PackageRow: View {
                     if s.isOutbound { Tag(text: "outgoing") }
                     if (s.needsReview ?? 0) != 0 { Tag(text: "review") }
                 }
-                Text(Fmt.statusLine(s)).font(.subheadline)
+                if carrierColors {
+                    Text(Fmt.statusLine(s)).font(.subheadline)
+                } else {
+                    HStack(spacing: 6) {
+                        StatusTag(s: s)
+                        let line = Fmt.statusLine(s)
+                        if line != StatusKind.of(s).label(s) { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                }
                 Text(Fmt.secondLine(s)).font(.subheadline).lineLimit(1).opacity(0.85)
             }
             .frame(maxWidth: .infinity, alignment: s.isOutbound ? .trailing : .leading)
@@ -49,14 +58,17 @@ struct PackageRow: View {
 struct RowBackground: View {
     let s: Shipment
     var selected = false
+    @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
 
     var body: some View {
-        let tint = Tint.of(s)
+        let tint = Tint.of(s, carrierColors: carrierColors)
         let pct = s.isDelivered ? 0 : (Fmt.progress(s) ?? 0)
+        // Without carrier colors, the fill takes the status color instead.
+        let fill = carrierColors ? tint.fg.opacity(0.16) : StatusKind.of(s).color.opacity(0.13)
         ZStack(alignment: .leading) {
             tint.bg
             GeometryReader { g in
-                tint.fg.opacity(0.16).frame(width: g.size.width * pct)
+                fill.frame(width: g.size.width * pct)
             }
             // The custom tint hides the list's own highlight, so mark the open package like the web does.
             if selected { Rectangle().strokeBorder(tint.fg, lineWidth: 2) }

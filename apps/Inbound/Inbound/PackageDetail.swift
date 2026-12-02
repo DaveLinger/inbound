@@ -8,6 +8,7 @@ struct PackageDetail: View {
     @State private var editing = false
     @State private var confirmDelete = false
     @State private var refreshing = false
+    @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
 
     private var s: Shipment? { model.shipment(id) ?? detail?.shipment }
 
@@ -100,7 +101,7 @@ struct PackageDetail: View {
     // MARK: Sections
 
     private func header(_ s: Shipment) -> some View {
-        let tint = Tint.of(s)
+        let tint = Tint.of(s, carrierColors: carrierColors)
         let pct = Fmt.progress(s)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -110,10 +111,17 @@ struct PackageDetail: View {
                 if let e = s.clientError { Tag(text: e.replacingOccurrences(of: "_", with: " ")) }
             }
             Text(s.title).heading(24).textSelection(.enabled)
-            Text(Fmt.statusLine(s)).font(.title3)
+            if carrierColors {
+                Text(Fmt.statusLine(s)).font(.title3)
+            } else {
+                HStack(spacing: 8) {
+                    StatusTag(s: s)
+                    if Fmt.statusLine(s) != StatusKind.of(s).label(s) { Text(Fmt.statusLine(s)).foregroundStyle(.secondary) }
+                }
+            }
             Text(Fmt.secondLine(s)).font(.subheadline).opacity(0.85)
             if let pct, !s.isDelivered {
-                ProgressView(value: pct).tint(tint.fg).padding(.top, 4)
+                ProgressView(value: pct).tint(carrierColors ? tint.fg : StatusKind.of(s).color).padding(.top, 4)
             }
         }
         .foregroundStyle(tint.fg)
