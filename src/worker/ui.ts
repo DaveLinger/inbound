@@ -109,6 +109,8 @@ dl.facts .src { display: block; overflow: hidden; text-overflow: ellipsis; white
 .events .when { font-size: 13px; }
 .err { color: var(--warn); }
 form.add { display: grid; gap: 8px; max-width: 420px; }
+form [hidden] { display: none !important; }
+form.add .other-fields { display: grid; gap: 8px; }
 form.edit { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; max-width: 560px; margin-top: 18px; }
 form.edit label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
 form.edit label.wide { grid-column: 1 / -1; }
@@ -361,7 +363,7 @@ function rowHtml(s) {
       '<div class="days">' + badge + '</div><div>' +
       '<div class="t"><span class="tt" title="' + esc(s.title) + '">' + esc(s.title) + "</span>" + (s.direction === "outbound" ? '<span class="tag">outgoing</span>' : "") + (s.needs_review ? '<span class="tag">review</span>' : "") + "</div>" +
       '<div class="s">' + esc(statusLine(s)) + "</div>" +
-      '<div class="s">' + esc(place(s.last_location) || s.status_text || "No additional information") + "</div>" +
+      '<div class="s">' + esc(place(s.last_location) || s.status_text || (!s.carrier && s.tracking_number ? (s.carrier_name || "Other carrier") + " · not tracked" : "No additional information")) + "</div>" +
       "</div></div>";
 }
 
@@ -371,7 +373,7 @@ function matches(s, words) {
   if (!words.length) return true;
   let items = "";
   try { items = JSON.parse(s.items || "[]").map((i) => i.name).join(" "); } catch {}
-  const hay = [s.title, s.merchant, s.counterparty, s.tracking_number, s.order_number, CARRIER_NAME[s.carrier], s.status_text, items].join(" ").toLowerCase();
+  const hay = [s.title, s.merchant, s.counterparty, s.tracking_number, s.order_number, carrierLabel(s), s.status_text, items].join(" ").toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 
@@ -428,7 +430,13 @@ const TRACK_URL = {
   ups: (n) => "https://www.ups.com/track?tracknum=" + n,
   fedex: (n) => "https://www.fedex.com/fedextrack/?trknbr=" + n,
   usps: (n) => "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + n,
+  // Carriers Inbound can't track still get a link, by name.
+  dhl: (n) => "https://www.dhl.com/us-en/home/tracking/tracking-express.html?tracking-id=" + n,
+  ontrac: (n) => "https://www.ontrac.com/tracking/?number=" + n,
 };
+// The carrier to show: one Inbound tracks, or the name of one it doesn't ("DHL").
+const carrierLabel = (s) => CARRIER_NAME[s.carrier] || s.carrier_name || "";
+const trackKey = (s) => s.carrier || (s.carrier_name || "").toLowerCase();
 
 function time12(hm) {
   const [h, m] = hm.split(":").map(Number);
@@ -513,9 +521,9 @@ async function showDetail(id) {
   const pr = progress(s, firstScan);
   const stage = STAGE[s.status] ?? (pr ? 1 : -1);
   const exc = s.status === "exception" ? " exception" : "";
-  const carrier = CARRIER_NAME[s.carrier] || (s.carrier ? s.carrier.toUpperCase() : "");
+  const carrier = carrierLabel(s);
   // The carrier's own page works whether or not Inbound can track the number yet.
-  const link = s.carrier_url || (s.tracking_number && TRACK_URL[s.carrier] ? TRACK_URL[s.carrier](encodeURIComponent(s.tracking_number)) : "");
+  const link = s.carrier_url || (s.tracking_number && TRACK_URL[trackKey(s)] ? TRACK_URL[trackKey(s)](encodeURIComponent(s.tracking_number)) : "");
   const etaFact = s.eta_date
     ? esc(new Date(s.eta_date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })) +
       (s.eta_window ? " · " + esc(windowText(s.eta_window)) : "") +
@@ -636,7 +644,8 @@ function showEdit(s) {
       '<label>Category<select name="category">' + opt("", "None", s.category) + CATEGORIES.map((c) => opt(c, c.charAt(0).toUpperCase() + c.slice(1), s.category)).join("") + "</select></label>" +
       '<label>' + (s.direction === "outbound" ? "Recipient" : "Store or sender") + '<input name="merchant" value="' + esc(s.merchant || "") + '"></label>' +
       '<label>Expected delivery<input type="date" name="eta_date" value="' + esc(s.eta_date || "") + '"></label>' +
-      '<label>Carrier<select name="carrier">' + opt("", "Unknown", s.carrier) + opt("ups", "UPS", s.carrier) + opt("fedex", "FedEx", s.carrier) + opt("usps", "USPS", s.carrier) + "</select></label>" +
+      '<label>Carrier<select name="carrier">' + opt("ups", "UPS", s.carrier) + opt("fedex", "FedEx", s.carrier) + opt("usps", "USPS", s.carrier) + opt("", "Other", s.carrier || "") + "</select></label>" +
+      '<label data-other' + (s.carrier ? " hidden" : "") + '>Carrier name<input name="carrier_name" placeholder="e.g. DHL" value="' + esc(s.carrier_name || "") + '"></label>' +
       '<label>Tracking number<input name="tracking_number" class="mono" value="' + esc(s.tracking_number || "") + '"></label>' +
       '<div class="buttons">' +
         '<button type="submit" class="save">' + icon("check") + "Save</button>" +
@@ -653,6 +662,7 @@ function showEdit(s) {
   const cancel = () => showDetail(s.id);
   f.querySelector("[data-cancel]").onclick = cancel;
   f.onkeydown = (e) => { if (e.key === "Escape") cancel(); };
+  f.elements.carrier.onchange = () => { f.querySelector("[data-other]").hidden = !!f.elements.carrier.value; };
   const del = f.querySelector("[data-delete]");
   del.onclick = async () => {
     if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "Delete for good?"; return; }
@@ -666,6 +676,7 @@ function showEdit(s) {
     const set = (k, val) => { if ((val || null) !== (s[k] || null)) patch[k] = val || null; };
     set("title", v.title.trim()); set("direction", v.direction); set("category", v.category); set("merchant", v.merchant.trim());
     set("eta_date", v.eta_date); set("carrier", v.carrier); set("tracking_number", v.tracking_number.trim());
+    if (!v.carrier) set("carrier_name", (v.carrier_name || "").trim());
     // A new number or carrier gets looked up on the next poll.
     if ("tracking_number" in patch || "carrier" in patch) patch.next_poll_at = patch.tracking_number === null ? null : new Date().toISOString();
     try { await api("/api/shipments/" + s.id, { method: "PATCH", body: JSON.stringify(patch) }); editing = false; await load(); showDetail(s.id); }
@@ -704,13 +715,18 @@ function showAdd() {
     '<input name="title" placeholder="Name (e.g. Drill bits)">' +
     '<select name="direction"><option value="inbound">Coming to me</option><option value="outbound">Sent by me</option></select>' +
     '<select name="category"><option value="">Category (optional)</option><option>return</option><option>sale</option><option>gift</option><option>warranty</option><option>personal</option><option>other</option></select>' +
+    '<select name="carrier"><option value="">Carrier: from the number</option><option value="other">Another carrier (not tracked)</option></select>' +
+    '<div class="other-fields" hidden><input name="carrier_name" placeholder="Carrier name (e.g. DHL)"><label class="muted small">Expected delivery <input type="date" name="eta_date"></label></div>' +
     '<button class="primary">Add</button><p class="err" id="addErr"></p></form>' +
     '<h2>Import from Deliveries</h2><p class="muted">Choose a .deliveries export. Archived packages are stored as history and only looked up when you open one; re-importing the same file skips packages already here.</p>' +
     '<input type="file" id="importFile" accept=".deliveries,application/json"><p id="importMsg"></p>';
   watchCarrier($("#addForm").elements.tracking_number, $("#tnHint"));
+  const addF = $("#addForm");
+  addF.elements.carrier.onchange = () => { addF.querySelector(".other-fields").hidden = addF.elements.carrier.value !== "other"; };
   $("#addForm").onsubmit = async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target)); if (!body.category) delete body.category;
+    const body = Object.fromEntries(new FormData(e.target));
+    for (const k of ["category", "carrier", "carrier_name", "eta_date"]) if (!body[k]) delete body[k];
     try { const r = await api("/api/shipments", { method: "POST", body: JSON.stringify(body) }); selected = r.shipment.id; await load(); }
     catch (err) { $("#addErr").textContent = err.message; }
   };

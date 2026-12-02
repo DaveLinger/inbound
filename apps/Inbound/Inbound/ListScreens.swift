@@ -114,7 +114,7 @@ struct ArchiveList: View {
         let words = query.lowercased().split(separator: " ").map(String.init)
         let hits = model.archived.filter { s in
             guard !words.isEmpty else { return true }
-            let hay = [s.title, s.merchant, s.counterparty, s.trackingNumber, s.orderNumber, Carrier.name(s.carrier), s.statusText,
+            let hay = [s.title, s.merchant, s.counterparty, s.trackingNumber, s.orderNumber, Carrier.label(s), s.statusText,
                        s.itemList.map(\.name).joined(separator: " ")]
                 .compactMap { $0 }.joined(separator: " ").lowercased()
             return words.allSatisfy { hay.contains($0) }

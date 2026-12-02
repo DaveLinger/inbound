@@ -74,9 +74,11 @@ app.get("/api/detect", (c) => {
 app.post("/api/shipments", async (c) => {
   const body = await c.req.json<Record<string, string | undefined>>();
   const number = body.tracking_number ? normalizeTrackingNumber(body.tracking_number) : undefined;
-  let carrier = body.carrier as CarrierId | undefined;
+  // "other": a carrier Inbound can't track (DHL…). It's kept as entered and followed by hand.
+  const other = body.carrier === "other";
+  let carrier = other ? undefined : (body.carrier as CarrierId | undefined);
   if (carrier && !CARRIERS.includes(carrier)) return c.json({ error: "unknown carrier" }, 400);
-  if (number && !carrier) {
+  if (number && !carrier && !other) {
     const candidates = detectCarriers(number);
     carrier = candidates.find((k) => passesChecksum(k, number)) ?? candidates[0];
   }
@@ -89,6 +91,7 @@ app.post("/api/shipments", async (c) => {
   const s = await createShipment(c.env.DB, {
     title: body.title?.trim() || number || "Package",
     carrier: carrier ?? null,
+    carrierName: other ? body.carrier_name?.trim() || null : null,
     trackingNumber: number ?? null,
     direction: body.direction === "outbound" ? "outbound" : "inbound",
     category: (body.category as never) ?? null,
@@ -105,6 +108,14 @@ app.post("/api/shipments", async (c) => {
 app.patch("/api/shipments/:id", async (c) => {
   const patch = await c.req.json<Partial<Record<EditableField, string | number | null>>>();
   if (patch.tracking_number) patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
+  // "other" (or no carrier) stops tracking; a real carrier clears the other carrier's name.
+  if (patch.carrier === "other" || patch.carrier === "") patch.carrier = null;
+  if (patch.carrier !== undefined && patch.carrier !== null) {
+    if (!CARRIERS.includes(patch.carrier as CarrierId)) return c.json({ error: "unknown carrier" }, 400);
+    patch.carrier_name = null;
+  }
+  if (patch.carrier === null) patch.next_poll_at = null;
+  if (typeof patch.carrier_name === "string") patch.carrier_name = patch.carrier_name.trim() || null;
   if (patch.eta_date !== undefined) patch.eta_source = patch.eta_date ? "manual" : null;
   // A title you typed is yours: app updates (Amazon item names) won't replace it.
   if (patch.title !== undefined) patch.title_locked = 1;

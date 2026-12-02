@@ -9,6 +9,8 @@ export interface Shipment {
   id: string;
   title: string;
   carrier: CarrierId | null;
+  /** A carrier Inbound can't track ("DHL"), shown instead; `carrier` is null then. */
+  carrier_name: string | null;
   tracking_number: string | null;
   direction: Direction;
   category: Category | null;
@@ -182,9 +184,9 @@ export async function findLabelAwaitingNumber(db: D1Database, recipient: string)
 export async function attachTrackingNumber(db: D1Database, id: string, carrier: string | null, trackingNumber: string) {
   await db
     .prepare(
-      "UPDATE shipments SET tracking_number = ?, carrier = COALESCE(?, carrier), needs_review = 0, next_poll_at = ?, updated_at = ? WHERE id = ?",
+      "UPDATE shipments SET tracking_number = ?, carrier = COALESCE(?, carrier), needs_review = 0, next_poll_at = CASE WHEN COALESCE(?, carrier) IS NULL THEN NULL ELSE ? END, updated_at = ? WHERE id = ?",
     )
-    .bind(trackingNumber, carrier, now(), now(), id)
+    .bind(trackingNumber, carrier, carrier, now(), now(), id)
     .run();
   return getShipment(db, id);
 }
@@ -204,6 +206,7 @@ export async function getEvents(db: D1Database, shipmentId: string): Promise<Eve
 export interface NewShipment {
   title: string;
   carrier?: CarrierId | null;
+  carrierName?: string | null;
   trackingNumber?: string | null;
   direction?: Direction;
   category?: Category | null;
@@ -225,15 +228,16 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
   const ts = now();
   await db
     .prepare(
-      `INSERT INTO shipments (id, title, carrier, tracking_number, direction, category, merchant, counterparty,
+      `INSERT INTO shipments (id, title, carrier, carrier_name, tracking_number, direction, category, merchant, counterparty,
          order_number, status, status_text, eta_date, eta_source, needs_review, created_via, source_email_id,
          carrier_url, next_poll_at, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       id,
       s.title,
       s.carrier ?? null,
+      s.carrier ? null : (s.carrierName ?? null),
       s.trackingNumber ?? null,
       s.direction ?? "inbound",
       s.category ?? null,
@@ -315,6 +319,7 @@ export async function insertImported(db: D1Database, rows: ImportRow[]): Promise
 const EDITABLE = [
   "title",
   "carrier",
+  "carrier_name",
   "tracking_number",
   "direction",
   "category",

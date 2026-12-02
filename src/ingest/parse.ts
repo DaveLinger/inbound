@@ -22,6 +22,8 @@ export type Confidence = "high" | "medium" | "low";
 export interface ParsedShipment {
   trackingNumber?: string;
   carrier?: CarrierId;
+  /** A carrier Inbound can't track, by name ("DHL"); `carrier` is unset then. */
+  carrierName?: string;
   title?: string;
   merchant?: string;
   orderNumber?: string;

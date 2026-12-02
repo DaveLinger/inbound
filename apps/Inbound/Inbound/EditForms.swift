@@ -12,6 +12,8 @@ struct AddPackageView: View {
     @State private var hasETA = false
     @State private var eta = Date.now
     @State private var guess: CarrierGuess?
+    @State private var otherCarrier = false
+    @State private var carrierName = ""
     @State private var saving = false
     @State private var error: String?
 
@@ -33,8 +35,17 @@ struct AddPackageView: View {
                         CarrierBadge(guess: guess, typed: !number.isEmpty)
                     }
                     TextField("Name", text: $title, prompt: Text("What's in it (optional with a number)"))
+                    Picker("Carrier", selection: $otherCarrier) {
+                        Text("From the number").tag(false)
+                        Text("Another carrier").tag(true)
+                    }
+                    if otherCarrier {
+                        TextField("Carrier name", text: $carrierName, prompt: Text("e.g. DHL"))
+                    }
                 } footer: {
-                    Text("A number from UPS, FedEx or USPS is tracked automatically.")
+                    Text(otherCarrier
+                         ? "Inbound can't track other carriers. Add the expected date and update it yourself."
+                         : "A number from UPS, FedEx or USPS is tracked automatically.")
                 }
                 Section {
                     Picker("Direction", selection: $direction) {
@@ -87,7 +98,9 @@ struct AddPackageView: View {
             title: blank(title),
             direction: direction,
             merchant: blank(merchant),
-            eta_date: hasETA ? Fmt.ymd(eta) : nil
+            eta_date: hasETA ? Fmt.ymd(eta) : nil,
+            carrier: otherCarrier ? "other" : nil,
+            carrier_name: otherCarrier ? blank(carrierName) : nil
         )
         Task {
             defer { saving = false }
@@ -132,6 +145,7 @@ struct EditPackageView: View {
     @State private var title = ""
     @State private var number = ""
     @State private var carrier = ""
+    @State private var carrierName = ""
     @State private var merchant = ""
     @State private var hasETA = false
     @State private var eta = Date.now
@@ -150,8 +164,11 @@ struct EditPackageView: View {
                         .autocorrectionDisabled()
                         .monospaced()
                     Picker("Carrier", selection: $carrier) {
-                        Text("None").tag("")
                         ForEach(Carrier.all, id: \.self) { Text(Carrier.name($0) ?? $0).tag($0) }
+                        Text("Other").tag("")
+                    }
+                    if carrier.isEmpty {
+                        TextField("Carrier name", text: $carrierName, prompt: Text("e.g. DHL"))
                     }
                 }
                 Section {
@@ -179,6 +196,7 @@ struct EditPackageView: View {
             title = s.title
             number = s.trackingNumber ?? ""
             carrier = s.carrier ?? ""
+            carrierName = s.carrierName ?? ""
             merchant = s.merchant ?? ""
             if let d = Fmt.day(s.etaDate) { hasETA = true; eta = d }
         }
@@ -195,6 +213,7 @@ struct EditPackageView: View {
         if clean(merchant) != s.merchant { patch["merchant"] = clean(merchant) }
         if clean(number) != s.trackingNumber { patch["tracking_number"] = clean(number) }
         if clean(carrier) != s.carrier { patch["carrier"] = clean(carrier) }
+        if carrier.isEmpty, clean(carrierName) != s.carrierName { patch["carrier_name"] = clean(carrierName) }
         let newETA = hasETA ? Fmt.ymd(eta) : nil
         if newETA != s.etaDate { patch["eta_date"] = newETA }
         guard !patch.isEmpty else { dismiss(); return }

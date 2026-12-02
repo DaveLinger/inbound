@@ -131,6 +131,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     const s = await createShipment(env.DB, {
       title: p.title ?? p.merchant ?? p.trackingNumber ?? "Package",
       carrier: p.carrier ?? null,
+      carrierName: p.carrierName ?? null,
       trackingNumber: p.trackingNumber ?? null,
       direction: p.direction,
       category: p.category ?? null,

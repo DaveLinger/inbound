@@ -172,6 +172,9 @@ final class AppModel {
         var merchant: String?
         var counterparty: String?
         var eta_date: String?
+        /// "other" for a carrier Inbound can't track, named in carrier_name.
+        var carrier: String?
+        var carrier_name: String?
     }
 
     private struct Created: Decodable { var shipment: Shipment }

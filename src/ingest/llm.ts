@@ -88,6 +88,9 @@ export async function extractWithClaude(
   return response.parsed_output ?? null;
 }
 
+/** Carriers Claude can name that Inbound can't track, and how to show them ("" = unnamed). */
+const OTHER_CARRIERS: Record<string, string> = { dhl: "DHL", ontrac: "OnTrac", other: "" };
+
 /** Combines the rule-based result with Claude's extraction. Rules win on facts they're sure of. */
 export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: ClaudeExtraction): ParseResult {
   if (!ai.is_shipping_email && base.kind !== "carrier_notice") {
@@ -100,7 +103,10 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
   for (const a of ai.shipments) {
     let n = a.tracking_number ? normalizeTrackingNumber(a.tracking_number) : undefined;
     const carrier = n ? detectCarriers(n).find((c) => passesChecksum(c, n!)) : undefined;
-    if (n && (!haystack.includes(n) || !carrier)) n = undefined; // not verifiable: drop the number
+    // A carrier Inbound can't track (DHL, OnTrac…): keep the number if it's really in the email, as
+    // an "other" package to follow by hand. UPS/FedEx/USPS numbers must pass their check digit.
+    const otherName = !carrier && n && haystack.includes(n) && /\d/.test(n) && n.length >= 8 ? OTHER_CARRIERS[a.carrier ?? ""] : undefined;
+    if (n && (!haystack.includes(n) || !carrier) && otherName === undefined) n = undefined; // not verifiable: drop the number
     // A number-less entry lines up with the rules' number-less placeholder, if any.
     const prev = n ? byNumber.get(n) : base.shipments.find((s) => !s.trackingNumber);
     if (n) byNumber.delete(n);
@@ -108,6 +114,7 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
     out.push({
       trackingNumber: n,
       carrier: prev?.carrier ?? carrier,
+      ...(otherName && !prev?.carrier ? { carrierName: otherName || undefined } : {}),
       title: a.item_name ?? prev?.title ?? a.merchant ?? undefined,
       merchant: a.merchant ?? prev?.merchant,
       orderNumber: a.order_number ?? prev?.orderNumber,

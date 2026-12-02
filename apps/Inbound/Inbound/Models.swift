@@ -5,6 +5,8 @@ struct Shipment: Codable, Identifiable, Hashable {
     let id: String
     var title: String
     var carrier: String?
+    /// A carrier Inbound can't track ("DHL"); `carrier` is nil then and the package is gray.
+    var carrierName: String?
     var trackingNumber: String?
     var direction: String
     var merchant: String?
@@ -87,6 +89,11 @@ enum Carrier {
         }
     }
 
+    /// What to show: a carrier Inbound tracks, or the name of one it doesn't.
+    static func label(_ s: Shipment) -> String? {
+        name(s.carrier) ?? s.carrierName
+    }
+
     static func trackURL(_ s: Shipment) -> URL? {
         if let u = s.carrierUrl, let url = URL(string: u) { return url }
         guard let n = s.trackingNumber?.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
@@ -94,7 +101,12 @@ enum Carrier {
         case "ups": return URL(string: "https://www.ups.com/track?tracknum=\(n)")
         case "fedex": return URL(string: "https://www.fedex.com/fedextrack/?trknbr=\(n)")
         case "usps": return URL(string: "https://tools.usps.com/go/TrackConfirmAction?tLabels=\(n)")
-        default: return nil
+        default:
+            switch s.carrierName?.lowercased() {
+            case "dhl": return URL(string: "https://www.dhl.com/us-en/home/tracking/tracking-express.html?tracking-id=\(n)")
+            case "ontrac": return URL(string: "https://www.ontrac.com/tracking/?number=\(n)")
+            default: return nil
+            }
         }
     }
 }

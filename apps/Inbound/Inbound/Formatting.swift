@@ -75,7 +75,13 @@ enum Fmt {
     }
 
     static func secondLine(_ s: Shipment) -> String {
-        place(s.lastLocation) ?? s.statusText ?? "No additional information"
+        place(s.lastLocation) ?? s.statusText ?? untracked(s) ?? "No additional information"
+    }
+
+    /// A number with a carrier Inbound can't follow: say so, rather than "no information".
+    private static func untracked(_ s: Shipment) -> String? {
+        guard s.carrier == nil, s.trackingNumber != nil else { return nil }
+        return "\(s.carrierName ?? "Other carrier") · not tracked"
     }
 
     /// "11 AM–3 PM" from "11:00–15:00".

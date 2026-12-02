@@ -104,7 +104,7 @@ struct PackageDetail: View {
         let pct = Fmt.progress(s)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(s.isOutbound ? "OUTGOING" : (Carrier.name(s.carrier) ?? s.merchant ?? "PACKAGE").uppercased())
+                Text(s.isOutbound ? "OUTGOING" : (Carrier.label(s) ?? s.merchant ?? "PACKAGE").uppercased())
                     .font(.caption.weight(.bold)).tracking(1)
                 Spacer()
                 if let e = s.clientError { Tag(text: e.replacingOccurrences(of: "_", with: " ")) }
@@ -136,7 +136,7 @@ struct PackageDetail: View {
                 LabeledContent("Delivered", value: d.formatted(date: .abbreviated, time: .shortened))
             }
             if let n = s.trackingNumber {
-                LabeledContent(Carrier.name(s.carrier) ?? "Tracking number") {
+                LabeledContent(Carrier.label(s) ?? "Tracking number") {
                     HStack(spacing: 8) {
                         Text(n).monospaced().textSelection(.enabled)
                         Button { Pasteboard.copy(n) } label: { Image(systemName: "doc.on.doc") }
