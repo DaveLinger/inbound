@@ -10,7 +10,8 @@ import {
   type SeventeenTrack,
 } from "../carriers/seventeentrack.ts";
 import { HOUR, nextPollDelay } from "./cadence.ts";
-import { applyTracking, dueShipments, recordPollError, setAggregator, type Shipment } from "./db.ts";
+import { applyTracking, dueShipments, handToApps, recordPollError, setAggregator, type Shipment } from "./db.ts";
+import { WEB_CARRIERS } from "../carriers/web-read.ts";
 
 function at(delay: number | null): string | null {
   return delay === null ? null : new Date(Date.now() + delay).toISOString();
@@ -77,6 +78,12 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     return { id: s.id, title: s.title, ok: false, error: "no carrier or tracking number" };
   }
   const t = s as Shipment & { carrier: CarrierId; tracking_number: string };
+  const toApps = WEB_CARRIERS.includes(s.carrier as CarrierId);
+  // Read from the carrier's website by the apps: the API can't see it.
+  if (toApps && s.aggregator === "web") {
+    await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ?").bind(s.id).run();
+    return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
+  }
   const agg = opts.allowFallback === false ? undefined : seventeenTrackFrom(env);
   if (agg && s.aggregator === "17track") return viaSeventeen(db, agg, t, "registered");
 
@@ -84,6 +91,10 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
   if (!adapter) {
     const error = `${s.carrier.toUpperCase()} API credentials not configured`;
     if (agg && worthFallback(s)) return viaSeventeen(db, agg, t, error);
+    if (toApps) {
+      await handToApps(db, s.id);
+      return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
+    }
     // Check again daily (e.g. UPS awaiting approval).
     await recordPollError(db, s.id, error, at(24 * HOUR));
     return { id: s.id, title: s.title, ok: false, error };
@@ -103,6 +114,10 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     // Access denied (USPS Tracking Access Controls) won't fix itself: use the fallback.
     // A 404 usually just means "not in the carrier's system yet", so it doesn't spend a credit.
     if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, agg, t, msg);
+    if ((status === 401 || status === 403) && toApps) {
+      await handToApps(db, s.id);
+      return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app", via: "carrier" };
+    }
     const retry = status === 401 || status === 403 ? 24 * HOUR : status === 404 ? 6 * HOUR : HOUR;
     await recordPollError(db, s.id, msg, at(retry));
     return { id: s.id, title: s.title, ok: false, error: msg, via: "carrier" };

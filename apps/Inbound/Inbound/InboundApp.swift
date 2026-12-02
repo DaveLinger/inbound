@@ -2,8 +2,9 @@ import SwiftUI
 
 @main
 struct InboundApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel.shared
     @State private var amazon = AmazonChecker()
+    @State private var web = CarrierWebChecker.shared
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     #else
@@ -15,6 +16,7 @@ struct InboundApp: App {
             RootView()
                 .environment(model)
                 .environment(amazon)
+                .environment(web)
                 #if os(macOS)
                 .frame(minWidth: 940, minHeight: 560)
                 #endif
@@ -40,6 +42,7 @@ struct InboundApp: App {
             SettingsView()
                 .environment(model)
                 .environment(amazon)
+                .environment(web)
                 .frame(width: 440)
                 .padding()
         }

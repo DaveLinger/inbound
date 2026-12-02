@@ -17,3 +17,17 @@ export function nextPollDelay(status: ShipmentStatus, etaDate: string | null, cr
   }
   return 3 * HOUR;
 }
+
+/**
+ * Whether an app should read this package's carrier page now. Same cadence as the API poller,
+ * but never more often than every 45 minutes: these are real page loads on someone's device.
+ */
+export function webCheckDue(
+  s: { status: ShipmentStatus; eta_date: string | null; created_at: string; client_checked_at: string | null },
+  now = Date.now(),
+): boolean {
+  const delay = nextPollDelay(s.status, s.eta_date, s.created_at, now);
+  if (delay === null) return false;
+  if (!s.client_checked_at) return true;
+  return now - Date.parse(s.client_checked_at) >= Math.max(delay, 45 * MIN);
+}

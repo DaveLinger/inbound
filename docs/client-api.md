@@ -82,3 +82,20 @@ Any successful read marks the Amazon session `signed_in`, which clears the notic
 ## 3. Session state, without a package
 
 `POST /api/client/amazon/state` with `{ "state": "signed_in" | "signed_out" | "challenge", "detail": "optional note" }`. Use it after the sign-in sheet closes, or when a run stops before reaching any package. The web dashboard reads it from `/api/dashboard` (`amazon`).
+
+# Client API: carrier tracking pages (USPS)
+
+USPS's free API only tracks labels from your own Mailer ID, so the apps read the public tracking page instead. When a USPS lookup is refused (or there are no USPS keys), the server marks the package `aggregator = 'web'` and stops polling it. Order of preference: the carrier's API, then the Mac app (checks whenever it's running, window open or not), then the iPhone (while open, plus iOS background refresh).
+
+`GET /api/client/web/queue` → `{ "paused_until": null, "items": [{ "id", "title", "carrier", "tracking_number", "url" }] }`
+
+Only packages that are due are listed: the API poller's cadence, but no more often than every 45 minutes. A device that checks one makes it not due for the others. After a robot check the queue stays empty for 6 hours (`paused_until`).
+
+`POST /api/shipments/:id/web-read` with the page script's raw strings:
+
+```json
+{ "url": "…", "title": "…", "eta": "THURSDAY 3 December 2026 by 9:00pm", "summary": "…", "text": "first 5000 characters of the page",
+  "steps": [{ "status": "On the Way", "detail": "Arrived at USPS Facility", "location": "PITTSBURGH PA DISTRIBUTION CENTER", "date": "December 2, 2026 2:34 AM" }] }
+```
+
+The server reads them (`src/carriers/web-read.ts`), so a wording change on usps.com is a server fix. Reply: `{ ok, changed, status, status_text, eta_date, stop }`, or `{ ok: false, error: "challenge" | "not_found" | "unreadable", stop }`. On `stop`, the app ends its run.

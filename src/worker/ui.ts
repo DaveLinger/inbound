@@ -501,7 +501,13 @@ function hero(s) {
 }
 
 /** Expected gaps (no API access yet) read as a note; real failures stay red. */
+const WEB_ERR = { challenge: "showed a robot check. Inbound will try again later.", not_found: "doesn't know this number yet.", unreadable: "couldn't be read." };
 function pollNote(s, carrier) {
+  if (s.aggregator === "web") {
+    const site = esc(carrier || "carrier") + "'s website";
+    if (s.client_error) return '<div class="muted small">' + site + " " + (WEB_ERR[s.client_error] || esc(s.client_error)) + "</div>";
+    return '<div class="muted small">' + (s.client_checked_at ? "Read from " + site + " by the Inbound app." : "The Inbound app will check " + site + ".") + "</div>";
+  }
   const e = s.last_poll_error;
   if (!e) return "";
   if (/credentials not configured|17track|HTTP 40[13]|not authorized/i.test(e))

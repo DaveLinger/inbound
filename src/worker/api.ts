@@ -12,6 +12,9 @@ import {
   historyStats,
   amazonQueue,
   applyClientUpdate,
+  applyWebRead,
+  recordWebError,
+  webQueue,
   getClientState,
   setClientState,
   getShipment,
@@ -27,6 +30,7 @@ import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
 import { parseClientUpdate } from "./client-update.ts";
+import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
@@ -216,6 +220,40 @@ app.post("/api/shipments/:id/client-update", async (c) => {
   const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
   return c.json({ shipment: poll ? await getShipment(c.env.DB, s.id) : fresh, ...note, poll });
+});
+// ---- Native apps: carrier tracking pages (USPS), read on the device when the API can't. ----
+
+/** After a robot check, the apps leave the carrier's site alone this long. */
+const WEB_PAUSE_MS = 6 * 60 * 60 * 1000;
+
+/** Packages to look up on the carrier's website now. Empty for a while after a robot check. */
+app.get("/api/client/web/queue", async (c) => {
+  const state = await getClientState(c.env.DB, "web");
+  const pausedUntil = state?.value === "challenge" ? new Date(Date.parse(state.updated_at) + WEB_PAUSE_MS).toISOString() : null;
+  if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return c.json({ paused_until: pausedUntil, items: [] });
+  return c.json({ paused_until: null, items: await webQueue(c.env.DB) });
+});
+
+/**
+ * One tracking page, as the app's page script found it: the scan rows and expected date as raw
+ * strings. Inbound reads them here (src/carriers/web-read.ts). `stop` tells the app to end its run.
+ */
+app.post("/api/shipments/:id/web-read", async (c) => {
+  const s = await getShipment(c.env.DB, c.req.param("id"));
+  if (!s) return c.json({ error: "not found" }, 404);
+  if (!s.carrier || !s.tracking_number) return c.json({ error: "no carrier number" }, 400);
+  const page = parseWebPage(await c.req.json().catch(() => null));
+  if (!page) return c.json({ error: "expected a JSON object" }, 400);
+  const read = readWebPage(s.carrier, s.tracking_number, page);
+  if ("error" in read) {
+    await recordWebError(c.env.DB, s.id, read.error);
+    if (read.error === "challenge") await setClientState(c.env.DB, "web", "challenge", s.carrier);
+    return c.json({ ok: false, error: read.error, stop: read.error === "challenge" });
+  }
+  const changed = await applyWebRead(c.env.DB, s, read.result);
+  await setClientState(c.env.DB, "web", "ok", s.carrier);
+  c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
+  return c.json({ ok: true, changed, status: read.result.status, status_text: read.result.statusText, eta_date: read.result.etaDate ?? null, stop: false });
 });
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 

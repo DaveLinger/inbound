@@ -18,7 +18,9 @@ targets:
   Inbound:
     type: application
     supportedDestinations: [iOS, macOS]
-    sources: [Inbound]
+    sources:
+      - path: Inbound
+        excludes: ["Info-iOS.plist"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.linger.inbound
@@ -40,6 +42,8 @@ targets:
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Background refresh (USPS website checks) needs keys the generated Info.plist can't set.
+        "INFOPLIST_FILE[sdk=iphone*]": Inbound/Info-iOS.plist
         "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": Inbound/Inbound-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Inbound/Inbound-macOS.entitlements
   InboundTests:

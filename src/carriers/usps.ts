@@ -12,18 +12,22 @@ import {
 
 const HOSTS = { prod: "https://apis.usps.com", sandbox: "https://apis-tem.usps.com" };
 
-function mapText(text?: string): ShipmentStatus {
+/** A USPS status phrase (API event type or tracking-page text) as an Inbound status. */
+export function mapText(text?: string): ShipmentStatus {
   const t = (text ?? "").toLowerCase();
   if (!t) return "unknown";
   if (t.includes("out for delivery")) return "out_for_delivery";
-  if (t.includes("delivered")) return "delivered";
-  if (t.includes("pre-shipment") || t.includes("label created") || t.includes("shipping label"))
+  if (t.includes("delivered") && !t.includes("not delivered")) return "delivered";
+  if (t.includes("pre-shipment") || t.includes("label created") || t.includes("shipping label") || t.includes("awaiting item"))
     return "label_created";
   if (t.includes("alert") || t.includes("return to sender") || t.includes("undeliverable") ||
-      t.includes("notice left") || t.includes("held"))
+      t.includes("notice left") || t.includes("held") || t.includes("attempt") || t.includes("available for pickup") ||
+      t.includes("no access") || t.includes("insufficient address"))
     return "exception";
   return "in_transit";
 }
+
+export const uspsTrackUrl = (n: string) => `https://tools.usps.com/tracking/${encodeURIComponent(n)}`;
 
 export class UspsAdapter implements CarrierAdapter {
   readonly id = "usps" as const;
@@ -90,7 +94,7 @@ export class UspsAdapter implements CarrierAdapter {
       deliveredAt: status === "delivered" ? events[0]?.timestamp : undefined,
       lastLocation: events.find((e) => e.location)?.location,
       events,
-      url: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(trackingNumber)}`,
+      url: uspsTrackUrl(trackingNumber),
       raw,
     };
   }

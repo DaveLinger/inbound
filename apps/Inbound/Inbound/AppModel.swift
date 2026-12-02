@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class AppModel {
     static let defaultServer = "https://inbound.linger.dev"
+    /// The one model, also reachable from background refresh.
+    static let shared = AppModel()
 
     var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? AppModel.defaultServer
     private(set) var hasPassword = Keychain.read("password") != nil
@@ -157,6 +159,14 @@ final class AppModel {
 
     func amazonUpdate(_ id: String, _ u: AmazonUpdate) async throws {
         try await api().send("POST", "/api/shipments/\(id)/client-update", body: try JSONEncoder().encode(u))
+    }
+
+    func webQueue() async throws -> WebQueue {
+        try await api().get("/api/client/web/queue")
+    }
+
+    func webRead(_ id: String, _ page: Data) async throws -> WebReadResult {
+        try JSONDecoder.api.decode(WebReadResult.self, from: try await api().send("POST", "/api/shipments/\(id)/web-read", body: page))
     }
 
     func setAmazonState(_ state: String, detail: String? = nil) async throws {

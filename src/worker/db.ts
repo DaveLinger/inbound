@@ -4,6 +4,8 @@ import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/type
 import type { ImportRow } from "../ingest/deliveries-import.ts";
 import { amazonShipmentId, type Category, type Direction, type ParsedShipment } from "../ingest/parse.ts";
 import type { ClientUpdate } from "./client-update.ts";
+import { webTrackUrl } from "../carriers/web-read.ts";
+import { webCheckDue } from "./cadence.ts";
 
 export interface Shipment {
   id: string;
@@ -189,6 +191,47 @@ export async function attachTrackingNumber(db: D1Database, id: string, carrier: 
     .bind(trackingNumber, carrier, carrier, now(), now(), id)
     .run();
   return getShipment(db, id);
+}
+
+/**
+ * The carrier's API can't track this package, so the apps read the carrier's website instead
+ * (see webQueue). The poller leaves it alone from then on.
+ */
+export async function handToApps(db: D1Database, id: string) {
+  const ts = now();
+  await db
+    .prepare("UPDATE shipments SET aggregator = 'web', next_poll_at = NULL, last_poll_error = NULL, updated_at = ? WHERE id = ?")
+    .bind(ts, id)
+    .run();
+}
+
+/** Packages the apps should look up on the carrier's website now, least recently checked first. */
+export async function webQueue(db: D1Database, now_ = Date.now()) {
+  const { results } = await db
+    .prepare(
+      `SELECT id, title, carrier, tracking_number, status, eta_date, created_at, client_checked_at, client_error
+         FROM shipments
+        WHERE archived_at IS NULL AND aggregator = 'web' AND status != 'delivered' AND tracking_number IS NOT NULL
+        ORDER BY client_checked_at IS NOT NULL, client_checked_at`,
+    )
+    .all<{ id: string; title: string; carrier: CarrierId; tracking_number: string; status: ShipmentStatus; eta_date: string | null; created_at: string; client_checked_at: string | null; client_error: string | null }>();
+  return results
+    .filter((r) => webCheckDue(r, now_))
+    .map((r) => ({ id: r.id, title: r.title, carrier: r.carrier, tracking_number: r.tracking_number, url: webTrackUrl(r.carrier, r.tracking_number) }))
+    .filter((r) => r.url);
+}
+
+/** A carrier page the app read: same as an API result, but the poller stays out of it. */
+export async function applyWebRead(db: D1Database, s: Shipment, r: TrackingResult) {
+  const changed = await applyTracking(db, s, r, null);
+  const ts = now();
+  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = NULL WHERE id = ?").bind(ts, s.id).run();
+  return changed;
+}
+
+export async function recordWebError(db: D1Database, id: string, error: string) {
+  const ts = now();
+  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ?").bind(ts, error, ts, id).run();
 }
 
 export async function setAggregator(db: D1Database, id: string, aggregator: string | null) {

@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AmazonChecker.self) private var amazon
+    @Environment(CarrierWebChecker.self) private var web
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -15,6 +16,9 @@ struct RootView: View {
         }
         // The hidden browser that reads Amazon pages lives in the window, out of sight.
         .background(alignment: .topLeading) { AmazonReaderHost(reader: amazon.reader).frame(width: 1, height: 1).allowsHitTesting(false) }
+        #if os(iOS)
+        .background(alignment: .topLeading) { CarrierWebReaderHost(reader: web.reader).frame(width: 1, height: 1).allowsHitTesting(false) }
+        #endif
         // Fresh on launch, on coming back to the app, and every five minutes while it's open.
         // Amazon pages are read at most every 30 minutes (AmazonChecker.minGap).
         .task(id: model.isConfigured) {
@@ -22,10 +26,19 @@ struct RootView: View {
             guard model.isConfigured else { return }
             await model.load()
             await amazon.runIfDue(model)
+            #if os(macOS)
+            // Carrier pages keep being checked after the window closes.
+            web.startLoop(model)
+            #else
+            await web.runIfDue(model)
+            #endif
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
                 await model.load()
                 await amazon.runIfDue(model)
+                #if os(iOS)
+                await web.runIfDue(model)
+                #endif
             }
         }
         .onChange(of: phase) { _, now in
@@ -33,8 +46,14 @@ struct RootView: View {
                 Task {
                     await model.load()
                     await amazon.runIfDue(model)
+                    #if os(iOS)
+                    await web.runIfDue(model)
+                    #endif
                 }
             }
+            #if os(iOS)
+            if now == .background, model.isConfigured { BackgroundRefresh.schedule() }
+            #endif
         }
     }
 }

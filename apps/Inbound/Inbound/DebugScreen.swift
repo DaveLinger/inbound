@@ -31,6 +31,7 @@ struct SelectedEmail: View {
 struct DebugList: View {
     @Environment(AppModel.self) private var model
     @Environment(AmazonChecker.self) private var amazon
+    @Environment(CarrierWebChecker.self) private var web
     @Binding var selection: String?
 
     var body: some View {
@@ -78,6 +79,26 @@ struct DebugList: View {
                     if amazon.lastPageHTML != nil {
                         Text("The shared page is the raw Amazon page, with your name and address. It's for tuning the reader; send it only to yourself.")
                     }
+                }
+                Section {
+                    if web.log.isEmpty {
+                        Text("No checks yet").foregroundStyle(.secondary)
+                    }
+                    ForEach(web.log) { e in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.title).font(.headline).lineLimit(1)
+                            Text(e.result).font(.subheadline).foregroundStyle(e.ok ? Color.primary : Color.red)
+                            Text(e.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        Task { await web.run(model) }
+                    } label: {
+                        Label(web.progress ?? "Check USPS now", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(web.running)
+                } header: {
+                    Text("USPS website checks")
                 }
                 Section("Recent emails") {
                     ForEach(model.emails) { e in
