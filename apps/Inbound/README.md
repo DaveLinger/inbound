@@ -41,3 +41,16 @@ open --env INBOUND_SERVER=http://localhost:8788 --env INBOUND_PASSWORD=<test pas
 Tests: `xcodebuild -project Inbound.xcodeproj -scheme Inbound -destination 'platform=macOS' -derivedDataPath build/dd test`.
 
 Amazon reading is built but hasn't seen real signed-in pages yet. With Developer mode on, the Debug tab's "Share last Amazon page" exports a page to tune `AmazonReader.script` against.
+
+## TestFlight
+
+`scripts/testflight.sh` archives a Release build and uploads it to App Store Connect
+(app "Inbound Package Tracker", bundle `dev.linger.inbound`, team 639MP5DV3C). Builds go to the
+internal group "Dave" automatically once Apple finishes processing (usually 5–20 minutes); no review.
+
+- `scripts/testflight.sh` uploads an iPhone build; `scripts/testflight.sh mac` a Mac build.
+- The build number is the UTC time (`YYYYMMDDHHMM`), so every upload is newer than the last.
+- Archiving uses the App Store Connect API key at `~/.appstoreconnect/private_keys/AuthKey_L54YDT9VU7.p8`
+  (App Manager role; never in the repo). Uploading signs with the Apple account signed in to Xcode,
+  because only the Account Holder/Admin may use Apple's cloud distribution certificate.
+- The icon (`Assets.xcassets/AppIcon.appiconset/icon.png`) is a placeholder.

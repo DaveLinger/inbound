@@ -23,11 +23,12 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.linger.inbound
         PRODUCT_NAME: Inbound
-        # Your free Apple ID's "Personal Team" goes here (Xcode > Signing & Capabilities) to run on
-        # your iPhone. The Mac build runs without one, signed to run on this Mac only.
-        DEVELOPMENT_TEAM: ""
+        # Dave's paid Apple Developer team. Certificates and profiles are managed automatically
+        # (scripts/testflight.sh passes the App Store Connect API key so xcodebuild can create them).
+        DEVELOPMENT_TEAM: 639MP5DV3C
         CODE_SIGN_STYLE: Automatic
-        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
+        # Only standard HTTPS: skips the export-compliance question on every TestFlight build.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Inbound
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
