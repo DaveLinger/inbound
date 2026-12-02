@@ -19,6 +19,14 @@ everything you've sent, in one color-coded list.
 [The app](#the-app) · [Quick start](#quick-start) · [Testing](#testing) · [Status](#status) ·
 [**Build plan →**](PLAN.md)
 
+<br>
+
+<img src="docs/screenshots/web.png" alt="Inbound on the web: the package list colored by carrier, a week of arrivals, and recent tracking activity" width="100%">
+
+<img src="docs/screenshots/iphone-list.png" alt="Inbound on iPhone: the package list" width="32%">
+&nbsp;
+<img src="docs/screenshots/iphone-detail.png" alt="Inbound on iPhone: a package's details and tracking history" width="32%">
+
 </div>
 
 ---
@@ -117,7 +125,7 @@ flowchart LR
 
 ## The app
 
-The web app is the interim client until the native Mac and iPhone apps (Phase 4).
+There's a web app, and native Mac and iPhone apps built from one SwiftUI project ([apps/Inbound](apps/Inbound/README.md)). All three look and behave the same:
 
 | | |
 | --- | --- |
