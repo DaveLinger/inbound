@@ -48,11 +48,40 @@ Rules:
 
 export type ClaudeExtraction = z.infer<typeof ExtractionSchema>;
 
+/** What one call used, and what it cost in US dollars. */
+export interface ClaudeUsage {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
+}
+
+// Dollars per million tokens. Haiku 5.5 charges five times as much past 100K prompt tokens,
+// which MAX_BODY_CHARS keeps us well under, but the math handles it anyway.
+const PRICES: Record<string, { input: number; output: number; longInput: number; longOutput: number }> = {
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, longInput: 0.5, longOutput: 2.5 },
+};
+
+export function usageCost(model: string, u: Anthropic.Usage): ClaudeUsage {
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const p = PRICES[model] ?? PRICES[MODEL]!;
+  const long = u.input_tokens + read + write > 100_000;
+  const inRate = long ? p.longInput : p.input;
+  const outRate = long ? p.longOutput : p.output;
+  // Cache writes cost 1.25x input, reads 0.1x. Output tokens include thinking.
+  const cost = (u.input_tokens * inRate + write * inRate * 1.25 + read * inRate * 0.1 + u.output_tokens * outRate) / 1_000_000;
+  return { model, inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadTokens: read, cacheWriteTokens: write, costUsd: cost };
+}
+
 export async function extractWithClaude(
   client: Anthropic,
   email: InboundEmail,
   hints: ParseResult,
   ownerName?: string,
+  onUsage?: (u: ClaudeUsage) => void | Promise<void>,
 ): Promise<ClaudeExtraction | null> {
   let body = bodyText(email);
   let truncatedNote = "";
@@ -84,6 +113,8 @@ export async function extractWithClaude(
     ],
   });
 
+  // Every answer is billed, refusals and cut-off ones too.
+  await onUsage?.(usageCost(MODEL, response.usage));
   if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return null;
   return response.parsed_output ?? null;
 }

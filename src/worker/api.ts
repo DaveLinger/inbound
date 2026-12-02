@@ -20,6 +20,7 @@ import {
   getShipment,
   insertImported,
   listShipments,
+  aiSpend,
   packagesWithErrors,
   recentEmails,
   updateShipment,
@@ -280,6 +281,7 @@ app.get("/api/status", async (c) => {
     amazon,
     problems,
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
+    ai_spend: await aiSpend(e.DB),
   });
 });
 

@@ -1,3 +1,4 @@
+import type { ClaudeUsage } from "../ingest/llm.ts";
 // D1 data access. Kept to plain SQL so it ports to SQLite (better-sqlite3)
 // if Inbound ever moves to a Docker container.
 import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/types.ts";
@@ -715,4 +716,39 @@ export async function setClientState(db: D1Database, key: string, value: string,
 
 export async function getClientState(db: D1Database, key: string) {
   return db.prepare("SELECT value, detail, updated_at FROM client_state WHERE key = ?").bind(key).first<{ value: string; detail: string | null; updated_at: string }>();
+}
+
+/** Notes what a Claude call cost. */
+export async function recordAiUsage(db: D1Database, purpose: string, u: ClaudeUsage): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO ai_usage (model, purpose, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(u.model, purpose, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.costUsd)
+    .run();
+}
+
+/** Claude spend for the Debug screen: today, the last 7 days, this month and all time (UTC days), with call counts. */
+export async function aiSpend(db: D1Database, now = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  const week = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
+  const month = day.slice(0, 7) + "-01";
+  return db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN at >= ?1 THEN cost_usd END), 0) AS today_usd,
+         COUNT(CASE WHEN at >= ?1 THEN 1 END) AS today_calls,
+         COALESCE(SUM(CASE WHEN at >= ?2 THEN cost_usd END), 0) AS week_usd,
+         COUNT(CASE WHEN at >= ?2 THEN 1 END) AS week_calls,
+         COALESCE(SUM(CASE WHEN at >= ?3 THEN cost_usd END), 0) AS month_usd,
+         COUNT(CASE WHEN at >= ?3 THEN 1 END) AS month_calls,
+         COALESCE(SUM(cost_usd), 0) AS total_usd,
+         COUNT(*) AS total_calls,
+         COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens), 0) AS input_tokens,
+         COALESCE(SUM(output_tokens), 0) AS output_tokens,
+         MIN(at) AS since
+       FROM ai_usage`,
+    )
+    .bind(day, week, month)
+    .first();
 }

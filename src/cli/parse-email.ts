@@ -36,7 +36,9 @@ for (const path of positionals) {
   let result = parseEmail(email, { ownerName });
   console.log(`\n${path}\n  subject: ${email.subject}\n  rules:   ${result.kind} (${result.parser})`);
   if (client && result.kind !== "gmail_verification" && !result.final) {
-    const ai = await extractWithClaude(client, email, result, ownerName);
+    const ai = await extractWithClaude(client, email, result, ownerName, (u) =>
+      console.log(`  cost:    $${u.costUsd.toFixed(5)} (${u.inputTokens} in, ${u.outputTokens} out)`),
+    );
     console.log(`  claude:  ${JSON.stringify(ai)}`);
     if (ai) result = mergeExtraction(email, result, ai);
   }

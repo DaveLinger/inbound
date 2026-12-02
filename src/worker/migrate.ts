@@ -6,6 +6,7 @@ import m0005 from "../../migrations/0005_items.sql";
 import m0006 from "../../migrations/0006_push.sql";
 import m0007 from "../../migrations/0007_settings.sql";
 import m0008 from "../../migrations/0008_carrier_name.sql";
+import m0009 from "../../migrations/0009_ai_usage.sql";
 
 /**
  * The migrations in /migrations, bundled into the Worker (wrangler.jsonc imports .sql files as
@@ -21,6 +22,7 @@ const MIGRATIONS: [string, string][] = [
   ["0006_push.sql", m0006],
   ["0007_settings.sql", m0007],
   ["0008_carrier_name.sql", m0008],
+  ["0009_ai_usage.sql", m0009],
 ];
 
 let done: Promise<void> | undefined;

@@ -155,6 +155,21 @@ struct ServerStatus: Codable {
     }
     /// Missing on servers from before push.
     var push: PushInfo?
+    /// What the server has spent on Claude. Missing on servers from before it kept count.
+    struct AISpend: Codable {
+        var todayUsd: Double
+        var todayCalls: Int
+        var weekUsd: Double
+        var weekCalls: Int
+        var monthUsd: Double
+        var monthCalls: Int
+        var totalUsd: Double
+        var totalCalls: Int
+        var inputTokens: Int
+        var outputTokens: Int
+        var since: String?
+    }
+    var aiSpend: AISpend?
 }
 
 /// One row of `/api/emails`: what came in and what the parser made of it.

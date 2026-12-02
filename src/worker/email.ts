@@ -11,6 +11,7 @@ import {
   findByTracking,
   findLabelAwaitingNumber,
   logEmail,
+  recordAiUsage,
 } from "./db.ts";
 import type { Env } from "./env.ts";
 import { notifyChanges } from "./notify.ts";
@@ -65,7 +66,9 @@ export async function analyzeEmail(env: Env, email: InboundEmail): Promise<Parse
   if (env.ANTHROPIC_API_KEY && worthAsking) {
     try {
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-      const ai = await extractWithClaude(client, email, result, env.OWNER_NAME);
+      const ai = await extractWithClaude(client, email, result, env.OWNER_NAME, (u) =>
+        recordAiUsage(env.DB, "email", u).catch((e) => console.error("recording AI usage failed", e)),
+      );
       if (ai) result = mergeExtraction(email, result, ai);
     } catch (err) {
       // Rule-based result still stands; note the failure for debugging.

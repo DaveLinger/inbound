@@ -59,6 +59,18 @@ struct DebugList: View {
                 } header: {
                     Text("Failing lookups")
                 }
+                if let spend = model.status?.aiSpend {
+                    Section {
+                        SpendRow(label: "Today", usd: spend.todayUsd, calls: spend.todayCalls)
+                        SpendRow(label: "Last 7 days", usd: spend.weekUsd, calls: spend.weekCalls)
+                        SpendRow(label: "This month", usd: spend.monthUsd, calls: spend.monthCalls)
+                        SpendRow(label: "All time", usd: spend.totalUsd, calls: spend.totalCalls)
+                    } header: {
+                        Text("Claude spend")
+                    } footer: {
+                        Text(spendFooter(spend))
+                    }
+                }
                 Section {
                     if amazon.log.isEmpty {
                         Text(amazon.hasSession ? "No checks yet" : "Not signed in to Amazon").foregroundStyle(.secondary)
@@ -117,6 +129,13 @@ struct DebugList: View {
             .task { await reload() }
     }
 
+    private func spendFooter(_ s: ServerStatus.AISpend) -> String {
+        let tokens = "\(s.inputTokens.formatted()) tokens in, \(s.outputTokens.formatted()) out"
+        guard let since = Fmt.instant(s.since) else { return "No Claude calls yet." }
+        let avg = s.totalCalls > 0 ? ", about \(SpendRow.dollars(s.totalUsd / Double(s.totalCalls))) per email" : ""
+        return "Since \(since.formatted(date: .abbreviated, time: .omitted)): \(tokens)\(avg). Days are UTC."
+    }
+
     /// Writes the last Amazon page to a temporary file for the share sheet.
     private func savePage(_ html: String) -> URL? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("amazon-page.html")
@@ -127,6 +146,24 @@ struct DebugList: View {
         async let a: Void = model.loadStatus()
         async let b: Void = model.loadEmails()
         _ = await (a, b)
+    }
+}
+
+private struct SpendRow: View {
+    let label: String
+    let usd: Double
+    let calls: Int
+
+    var body: some View {
+        LabeledContent(label) {
+            Text("\(Self.dollars(usd)) · \(calls) \(calls == 1 ? "email" : "emails")").monospacedDigit()
+        }
+    }
+
+    /// Fractions of a cent matter here: "$0.0031" rather than "$0.00".
+    static func dollars(_ v: Double) -> String {
+        if v == 0 { return "$0" }
+        return v < 1 ? String(format: "$%.4f", v) : String(format: "$%.2f", v)
     }
 }
 
