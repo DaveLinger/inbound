@@ -264,3 +264,7 @@ inbound/
 ├── wrangler.jsonc         # your own server: Worker, D1 binding, cron
 └── wrangler.linger.jsonc  # Dave's server (npm run deploy picks it on his account)
 ```
+
+## License
+
+Copyright (C) 2026 Dave Linger. Inbound is free software under the [GNU Affero General Public License v3.0](LICENSE): you can use, change and share it, and if you run a changed version for other people, you must offer them its source code.
