@@ -146,18 +146,25 @@ There's a web app, and native Mac and iPhone apps built from one SwiftUI project
 
 ## Quick start
 
-> **Requires** Node 24+, a Cloudflare account (free plan) with your domain's DNS on it, and API keys
-> from the carriers you want ([docs/phase0-carrier-setup.md](docs/phase0-carrier-setup.md)).
+> **Requires** Node 24+ and a free Cloudflare account. Email forwarding also needs a domain whose DNS
+> is on Cloudflare.
 
 ```sh
 git clone git@github.com:DaveLinger/inbound.git && cd inbound
 npm install
 npx wrangler login
-npx wrangler d1 create inbound          # copy the database_id into wrangler.jsonc
-npm run db:migrate:remote
-npx wrangler secret put APP_PASSWORD     # then INGEST_ADDRESS, FORWARDER, OWNER_NAME, carrier keys…
-npm run deploy
+npm run deploy                           # creates the Worker and its database, prints its URL
+npx wrangler secret put APP_PASSWORD     # the password the apps and web page ask for
 ```
+
+That's the whole server. The database sets itself up on the first request. Sign in to the app with
+the Worker's URL and that password, then fill in **Settings**: the carrier keys you have (FedEx,
+UPS, USPS, a free 17TRACK key for backup tracking, Anthropic for reading emails), your forwarding
+address and your name. Each key is tried as you save it. Notifications go through the shared push
+relay, so they work with no Apple account of your own.
+
+<!-- Once this repo is public, a one-click deploy works too:
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DaveLinger/inbound) -->
 
 Then point Gmail at it: **Settings → Forwarding** → add your Inbound address, and create a filter
 (**Has the words**) that forwards matching mail to it. This is the one Dave uses:
@@ -166,8 +173,8 @@ Then point Gmail at it: **Settings → Forwarding** → add your Inbound address
 {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
 ```
 
-The full walkthrough (secrets, Email Routing, the Gmail filter, 17TRACK, push notifications, archiving,
-importing from Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
+The full walkthrough (Email Routing, the Gmail filter, keys, a custom domain, archiving, importing
+from Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
 
 **Try things without deploying:**
 
@@ -254,5 +261,6 @@ inbound/
 ├── test/                  # node:test suites
 ├── docs/                  # deploy guide, carrier API setup
 ├── PLAN.md                # research notes and build plan
-└── wrangler.jsonc         # Worker, D1 binding, cron, custom domain
+├── wrangler.jsonc         # your own server: Worker, D1 binding, cron
+└── wrangler.linger.jsonc  # Dave's server (npm run deploy picks it on his account)
 ```

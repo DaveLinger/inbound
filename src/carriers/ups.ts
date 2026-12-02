@@ -54,6 +54,11 @@ export class UpsAdapter implements CarrierAdapter {
     });
   }
 
+  /** Fetches a token: proves the credentials work without tracking anything. */
+  async verify(): Promise<void> {
+    await this.tokens.get();
+  }
+
   async track(trackingNumber: string): Promise<TrackingResult> {
     const token = await this.tokens.get();
     const url = new URL(`${this.host}/api/track/v1/details/${encodeURIComponent(trackingNumber)}`);

@@ -4,11 +4,16 @@ import type { Env } from "./env.ts";
 import { autoArchiveDelivered } from "./db.ts";
 import { pollDue } from "./poll.ts";
 import { notifyChanges } from "./notify.ts";
+import { withSettings } from "./settings.ts";
 
+// Every entry point sees keys entered in the apps as if they were Worker secrets.
 export default {
-  fetch: app.fetch,
+  async fetch(req: Request, rawEnv: Env, ctx: ExecutionContext) {
+    return app.fetch(req, await withSettings(rawEnv), ctx);
+  },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(_controller: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
+    const env = await withSettings(rawEnv);
     ctx.waitUntil(
       pollDue(env.DB, env)
         .then((results) => {
@@ -32,7 +37,7 @@ export default {
     }
   },
 
-  async email(message: ForwardableEmailMessage, env: Env, _ctx: ExecutionContext) {
-    await handleEmail(message, env);
+  async email(message: ForwardableEmailMessage, rawEnv: Env, _ctx: ExecutionContext) {
+    await handleEmail(message, await withSettings(rawEnv));
   },
 } satisfies ExportedHandler<Env>;

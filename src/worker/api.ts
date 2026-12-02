@@ -29,6 +29,7 @@ import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
 import { parseClientUpdate } from "./client-update.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
+import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
 import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
@@ -209,7 +210,7 @@ app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 
 /**
  * For the apps' Settings and Debug screens: which keys the server has (yes or no, never the
- * values; they stay Worker secrets), where to forward mail, and packages whose lookups fail.
+ * values), where to forward mail, and packages whose lookups fail.
  */
 app.get("/api/status", async (c) => {
   const e = c.env;
@@ -229,6 +230,23 @@ app.get("/api/status", async (c) => {
     problems,
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
   });
+});
+
+/**
+ * Keys and setup values the apps can change. GET says which keys are set and where ("server" =
+ * a Worker secret, which the apps can't change; "app" = saved here), never the keys. PUT takes
+ * any subset; see saveSettings. New keys are tried first and refused if the service says no.
+ */
+app.get("/api/settings", async (c) => c.json(await describeSettings(c.env)));
+app.put("/api/settings", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  try {
+    await saveSettings(c.env, body);
+  } catch (e) {
+    if (e instanceof SettingsError) return c.json({ error: e.message, field: e.field }, e.status);
+    throw e;
+  }
+  return c.json(await describeSettings(c.env));
 });
 
 /** Remaining 17TRACK credits (each fallback registration spends one). */

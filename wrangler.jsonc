@@ -1,32 +1,30 @@
+// Your own Inbound server. `npx wrangler deploy` creates the Worker and its database; the Worker
+// sets up its tables on the first request. See docs/deploy.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "inbound",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-15",
   "observability": { "enabled": true },
-  "workers_dev": false,
-  "routes": [{ "pattern": "inbound.linger.dev", "custom_domain": true }],
+  // Served at https://inbound.<your-subdomain>.workers.dev. To use your own domain instead, add
+  //   "routes": [{ "pattern": "inbound.example.com", "custom_domain": true }]
+  "workers_dev": true,
   "triggers": {
     // The poller runs every 15 min and only refreshes shipments that are due.
     "crons": ["*/15 * * * *"]
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "inbound",
-      "database_id": "91c0c21f-49ea-4228-a2a4-b112f6af0c6c",
-      "migrations_dir": "migrations"
-    }
-  ],
+  // Migrations are bundled as text; the Worker applies them itself (src/worker/migrate.ts).
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  // No database_id: the first deploy creates the database.
+  "d1_databases": [{ "binding": "DB", "database_name": "inbound", "migrations_dir": "migrations" }],
   "vars": {
-    "CARRIER_ENV": "production",
-    "TIMEZONE": "America/New_York"
+    "CARRIER_ENV": "production"
   }
-  // Secrets (wrangler secret put / .dev.vars):
-  //   APP_PASSWORD        password for the web UI and API (HTTP basic, any username)
-  //   INGEST_ADDRESS      the full address email arrives at, e.g. pkg-xxxx@track.linger.dev
-  //   FORWARDER           Gmail address allowed to forward into it
-  //   ANTHROPIC_API_KEY   optional; enables the Claude Haiku fallback parser
-  //   FEDEX_CLIENT_ID / FEDEX_CLIENT_SECRET, UPS_*, USPS_*  carrier credentials
+  // The one required secret:
+  //   APP_PASSWORD   password for the apps and web page (npx wrangler secret put APP_PASSWORD)
+  // Everything else can be entered in the app's Settings, or set as a secret, which wins:
+  //   FEDEX_CLIENT_ID / _SECRET, UPS_*, USPS_*, SEVENTEEN_TRACK_KEY, ANTHROPIC_API_KEY,
+  //   INGEST_ADDRESS (where email arrives), FORWARDER (the Gmail address that forwards),
+  //   OWNER_NAME (spots gifts shipping to someone else)
   // Optional var: RELAY_URL  push relay (default https://push.linger.dev; see relay/README.md)
 }

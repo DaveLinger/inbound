@@ -70,6 +70,11 @@ export class FedexAdapter implements CarrierAdapter {
     });
   }
 
+  /** Fetches a token: proves the credentials work without tracking anything. */
+  async verify(): Promise<void> {
+    await this.tokens.get();
+  }
+
   async track(trackingNumber: string): Promise<TrackingResult> {
     const token = await this.tokens.get();
     const res = await fetch(`${this.host}/track/v1/trackingnumbers`, {

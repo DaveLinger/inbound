@@ -1,0 +1,31 @@
+// Dave's live server (inbound.linger.dev). `npm run deploy` picks this file when wrangler is
+// signed in to his account; everyone else gets the generic wrangler.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "inbound",
+  "account_id": "c44cac6a621dacab921cb08799479300",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-15",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [{ "pattern": "inbound.linger.dev", "custom_domain": true }],
+  "triggers": {
+    // The poller runs every 15 min and only refreshes shipments that are due.
+    "crons": ["*/15 * * * *"]
+  },
+  // Migrations are bundled as text; the Worker applies them itself (src/worker/migrate.ts).
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inbound",
+      "database_id": "91c0c21f-49ea-4228-a2a4-b112f6af0c6c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "CARRIER_ENV": "production",
+    "TIMEZONE": "America/New_York"
+  }
+  // Secrets: see wrangler.jsonc.
+}

@@ -47,6 +47,11 @@ export class UspsAdapter implements CarrierAdapter {
     });
   }
 
+  /** Fetches a token: proves the credentials work without tracking anything. */
+  async verify(): Promise<void> {
+    await this.tokens.get();
+  }
+
   async track(trackingNumber: string): Promise<TrackingResult> {
     const token = await this.tokens.get();
     // v3r2 (batch POST). New apps get invalid_oauth_scope on the older GET /tracking/v3.

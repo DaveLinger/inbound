@@ -141,6 +141,7 @@ struct SettingsView: View {
     @Environment(AmazonChecker.self) private var amazon
     @AppStorage("developerMode") private var developerMode = false
     @State private var amazonSignIn = false
+    @State private var editingSetting: SettingEdit?
     @State private var server = ""
     @State private var password = ""
     @State private var busy = false
@@ -196,9 +197,12 @@ struct SettingsView: View {
         .task(id: model.isConfigured) {
             if full && model.isConfigured {
                 await amazon.refreshSession()
+                async let s: () = model.loadSettings()
                 await model.loadStatus()
+                await s
             }
         }
+        .sheet(item: $editingSetting) { SettingEditor(edit: $0) }
         .sheet(isPresented: $amazonSignIn) {
             AmazonSignInView { ok in
                 if ok { Task { await amazon.signedIn(model) } }
@@ -246,7 +250,25 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var serverSections: some View {
-        if let st = model.status {
+        if let set = model.settings {
+            Section {
+                SetupRow(field: .ingestAddress, state: set.values.ingestAddress, edit: { editingSetting = .value(.ingestAddress) }) {
+                    if let addr = set.values.ingestAddress.value { CopyButton(text: addr, help: "Copy address") }
+                }
+                SetupRow(field: .forwarder, state: set.values.forwarder, edit: { editingSetting = .value(.forwarder) }) { EmptyView() }
+                SetupRow(field: .ownerName, state: set.values.ownerName, edit: { editingSetting = .value(.ownerName) }) { EmptyView() }
+            } header: {
+                Text("Shipping emails")
+            } footer: {
+                Text("Forward shipping and order emails here and Inbound adds the packages.")
+            }
+            Section("Server keys") {
+                ForEach(KeyService.allCases) { s in
+                    KeyRow(service: s, state: set.key(s)) { editingSetting = .key(s) }
+                }
+            }
+        } else if let st = model.status {
+            // An older server: what it has, read-only.
             if let addr = st.ingestAddress {
                 Section {
                     LabeledContent("Forward to") {
@@ -261,14 +283,12 @@ struct SettingsView: View {
                     Text("Forward shipping and order emails here and Inbound adds the packages.")
                 }
             }
-            Section {
-                KeyRow(name: "FedEx", detail: "Tracking", set: st.keys.fedex)
-                KeyRow(name: "UPS", detail: "Tracking", set: st.keys.ups)
-                KeyRow(name: "USPS", detail: "Tracking", set: st.keys.usps)
-                KeyRow(name: "Anthropic", detail: "Reads shipping emails", set: st.keys.anthropic)
-                KeyRow(name: "17TRACK", detail: "Fallback tracking", set: st.keys.seventeenTrack)
-            } header: {
-                Text("Server keys")
+            Section("Server keys") {
+                LegacyKeyRow(name: "FedEx", detail: "Tracking", set: st.keys.fedex)
+                LegacyKeyRow(name: "UPS", detail: "Tracking", set: st.keys.ups)
+                LegacyKeyRow(name: "USPS", detail: "Tracking", set: st.keys.usps)
+                LegacyKeyRow(name: "17TRACK", detail: "Backup tracking", set: st.keys.seventeenTrack)
+                LegacyKeyRow(name: "Anthropic", detail: "Reads shipping emails", set: st.keys.anthropic)
             }
         } else {
             Section("Server") { ProgressView().frame(maxWidth: .infinity) }
@@ -312,7 +332,8 @@ struct SettingsView: View {
     }
 }
 
-struct KeyRow: View {
+/// Key status from a server too old to take keys from the app.
+struct LegacyKeyRow: View {
     let name: String
     let detail: String
     let set: Bool

@@ -126,6 +126,24 @@ final class AppModel {
         do { status = try await c.get("/api/status") } catch { lastError = error.localizedDescription }
     }
 
+    var settings: ServerSettings?
+
+    func loadSettings() async {
+        guard let c = client else { return }
+        // Servers from before settings could be entered in the app answer 404; Settings then
+        // shows the keys from /api/status, read-only.
+        settings = try? await c.get("/api/settings")
+    }
+
+    /// Sends a change to `PUT /api/settings`. The server tries new keys first and refuses ones
+    /// the service rejects, with a message to show.
+    func saveSettings(_ body: [String: Any]) async throws {
+        guard let c = client else { throw APIError(message: "Not signed in") }
+        let data = try await c.send("PUT", "/api/settings", body: try JSONSerialization.data(withJSONObject: body))
+        settings = try JSONDecoder.api.decode(ServerSettings.self, from: data)
+        await loadStatus()
+    }
+
     func loadEmails() async {
         guard let c = client else { return }
         do { emails = try await c.get("/api/emails") } catch { lastError = error.localizedDescription }

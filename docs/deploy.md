@@ -4,52 +4,59 @@ Everything runs on Cloudflare's free tier: one Worker (web UI, API, poller every
 
 ## One-time setup
 
-The `npx wrangler` commands use the version pinned in this project, so a global install isn't required (though it's fine to have one).
+The `npx wrangler` commands use the version pinned in this project, so a global install isn't required.
 
 1. **Sign in** (opens a browser):
    ```bash
    npx wrangler login
    ```
-2. **Create the database** and copy the printed `database_id` into `wrangler.jsonc`:
-   ```bash
-   npx wrangler d1 create inbound
-   ```
-3. **Create the tables** (re-run after pulling new files in `migrations/`):
-   ```bash
-   npm run db:migrate:remote
-   ```
-4. **Set secrets.** Each command prompts for the value, so nothing lands in shell history.
-   ```bash
-   npx wrangler secret put APP_PASSWORD
-   npx wrangler secret put INGEST_ADDRESS     # a private address
-   npx wrangler secret put FORWARDER          # the Gmail address that forwards
-   npx wrangler secret put OWNER_NAME         # your name; spots gifts shipping to someone else
-   npx wrangler secret put FEDEX_CLIENT_ID
-   npx wrangler secret put FEDEX_CLIENT_SECRET
-   npx wrangler secret put USPS_CLIENT_ID
-   npx wrangler secret put USPS_CLIENT_SECRET
-   npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Claude parsing
-   ```
-   Add `UPS_CLIENT_ID` / `UPS_CLIENT_SECRET` once UPS approves the app.
-
-   **Optional 17TRACK fallback:** for numbers a carrier API won't serve (UPS with no credentials, USPS's 403 access controls). Create an account at [api.17track.net](https://api.17track.net), copy the security key from the dashboard settings, then:
-   ```bash
-   npx wrangler secret put SEVENTEEN_TRACK_KEY
-   ```
-   Each number Inbound hands to 17TRACK spends one credit (new accounts get 200, once). Only undelivered packages under 30 days old that the carrier refused are sent there. Check the balance at `/api/17track/quota`.
-5. **Deploy**:
+2. **Deploy.** The first deploy creates the Worker and its D1 database, and prints the address,
+   `https://inbound.<your-subdomain>.workers.dev`:
    ```bash
    npm run deploy
    ```
-   It's served at **https://inbound.linger.dev** (a Workers custom domain, set in `wrangler.jsonc`). Sign in with any username and `APP_PASSWORD`.
+   The Worker creates its tables on the first request and applies new migrations after later
+   deploys, so there's no separate database step. If deploy says *"You need a workers.dev
+   subdomain"*, open **Workers & Pages** in the Cloudflare dashboard once (that creates one), then
+   deploy again.
+3. **Set the password** (it prompts, so nothing lands in shell history):
+   ```bash
+   npx wrangler secret put APP_PASSWORD
+   ```
+4. **Sign in to the app** with the Worker's address and that password (the web page at the same
+   address takes any username with it). Then, in **Settings**:
+   - **Server keys:** tap one to enter it. Inbound tries each key as you save it and refuses ones
+     the service rejects. Keys are stored encrypted in the database, with a key derived from
+     `APP_PASSWORD`, so changing the password means entering them again.
+     - **FedEx, UPS, USPS:** free developer accounts; see [phase0-carrier-setup.md](phase0-carrier-setup.md).
+     - **17TRACK:** backup tracking for numbers a carrier API won't serve (UPS without keys, USPS's
+       403 access controls). Create an account at [api.17track.net](https://api.17track.net) and
+       copy the security key. New accounts get 200 credits, once; each number handed to 17TRACK
+       spends one, and only undelivered packages under 30 days old that the carrier refused are sent.
+       The balance is at `/api/17track/quota`.
+     - **Anthropic** (optional): reads the shipping emails the built-in rules can't.
+   - **Shipping emails:** the address mail arrives at, the Gmail address that forwards to it, and
+     your name (spots gifts shipping to someone else). See *Email intake* below.
 
-   Cron triggers need the account to have a `workers.dev` subdomain even though Inbound doesn't use it. If deploy says *"You need a workers.dev subdomain"*, open **Workers & Pages** in the Cloudflare dashboard once (that creates one), then run `npm run deploy` again.
+**Secrets still work.** Anything set with `npx wrangler secret put` (`FEDEX_CLIENT_ID`,
+`SEVENTEEN_TRACK_KEY`, `INGEST_ADDRESS`, …; the full list is in `wrangler.jsonc`) wins over the app,
+and the app shows it as set on the server without letting it be changed there.
+
+**Your own domain:** add `"routes": [{ "pattern": "inbound.example.com", "custom_domain": true }]` to
+`wrangler.jsonc` and deploy again.
+
+**Dave's server** (inbound.linger.dev) lives in `wrangler.linger.jsonc`. `npm run deploy` uses it
+when wrangler is signed in to his account and the generic `wrangler.jsonc` otherwise, so a stray
+deploy can't replace the live server with an empty one.
 
 ## Email intake
 
-1. Cloudflare dashboard → **linger.dev → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add `track.linger.dev`, which adds its MX/SPF records.
-2. **Routing rules → Custom address:** a private address → action **Send to a Worker** → `inbound`.
-3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → a private address. Gmail sends a confirmation email, and Inbound's **Emails** tab shows the code and confirm link.
+This part stays in the Cloudflare dashboard and Gmail. The examples use `example.com`; Dave's are
+`track.linger.dev` and a private address.
+
+1. Cloudflare dashboard → **your domain → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add one for Inbound (for example `track.example.com`), which adds its MX/SPF records.
+2. **Routing rules → Custom address:** pick a hard-to-guess address, like `pkg-x7k2q9@track.example.com` → action **Send to a Worker** → `inbound`. Enter the same address in the app under **Settings → Shipping emails → Forward to**.
+3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → that address. Enter your Gmail address under **Forwarded from**, so Inbound accepts mail from it. Gmail sends a confirmation email, and Inbound's **Emails** tab shows the code and confirm link.
 4. Create a Gmail **filter** that forwards only shipping mail: Gmail search bar → **Show search
    options** → paste this into **Has the words** → **Create filter** → **Forward it to** the address
    above. This is the exact filter Dave uses:
@@ -88,6 +95,5 @@ Archived and delivered packages land in the **Archive** tab and are never polled
 ## Local development
 
 ```bash
-npm run db:migrate:local
-npm run dev            # http://localhost:8787; secrets come from .dev.vars
+npm run dev            # http://localhost:8787 with a local D1; secrets come from .dev.vars
 ```

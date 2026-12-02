@@ -11,9 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "dev": "wrangler dev --test-scheduled",
-    "deploy": "wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply inbound --local",
-    "db:migrate:remote": "wrangler d1 migrations apply inbound --remote",
+    "deploy": "node scripts/deploy.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "parse": "node --env-file-if-exists=.env --env-file-if-exists=.dev.vars src/cli/parse-email.ts"
   },
   "devDependencies": {
