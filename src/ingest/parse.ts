@@ -148,7 +148,13 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
 
   // Lookarounds keep prices like "27.549999999999997" from matching.
   const tokens = /(?<![.,$\d])\b(1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}US|\d{12}|\d{15}|\d{20,22}|\d{26}|\d{30}|\d{34})\b(?![.,]\d)/g;
-  for (const m of text.matchAll(tokens)) add(m[1]!, false);
+  // A bare number right under another field's label (FedEx lists "Reference", "Department number",
+  // "Purchase order number") is that field, even when it happens to pass a check digit.
+  const otherField = /(?:reference|ref\.?|department|dept\.?|purchase order|p\.?o\.?|invoice|account|customer|order|phone|confirmation)\s*(?:#|no\.?|number|id)?\s*:?\s*$/i;
+  for (const m of text.matchAll(tokens)) {
+    if (otherField.test(text.slice(Math.max(0, m.index! - 40), m.index!))) continue;
+    add(m[1]!, false);
+  }
   // Grouped digits like "9200 9699 7000 1793 1587 19".
   for (const m of text.matchAll(/\b(\d{4}(?: \d{4}){4,5}(?: \d{1,4})?)\b/g)) add(m[1]!, false);
 
@@ -487,7 +493,12 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   const carrierSender = CARRIER_SENDERS.find(([re]) => re.test(from))?.[1];
   if (carrierSender) {
     const own = candidates.filter((c) => c.carrier === carrierSender);
-    const list = own.length ? own : candidates;
+    const pool = own.length ? own : candidates;
+    // Carriers put the package's own number in the subject ("…on the way 385869902890") or under
+    // a "Tracking ID" label; any other number in the email is a reference or order number.
+    const inSubject = pool.filter((c) => normalizeTrackingNumber(email.subject).includes(c.number));
+    const labelled = pool.filter((c) => c.strong);
+    const list = inSubject.length ? inSubject : labelled.length ? labelled : pool;
     return {
       kind: "carrier_notice",
       parser: `carrier:${carrierSender}`,

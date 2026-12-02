@@ -284,3 +284,21 @@ test("numbers inside unrelated links aren't tracking numbers (TikTok's policy li
   // Carrier links in the plain text still count.
   assert.deepEqual(findTrackingNumbers("Track: https://www.fedex.com/fedextrack/?trknbr=830155998921363", "").map((c) => c.number), ["830155998921363"]);
 });
+
+test("FedEx: the Tracking ID, not a Department number that passes a check digit", () => {
+  const text = [
+    "Tracking details", " Tracking ID", " 327439719584 ", " From", " E27 Space A Shipping Point", "Shipping Dept",
+    " Service", " FedEx Home Delivery", " Reference", " 0043101141", " Department number", " 00000000002026007131",
+    " Purchase order number", " DT802902",
+  ].join("\n");
+  assert.ok(passesChecksum("fedex", "00000000002026007131")); // the trap
+  const withSubject = parseEmail(email({
+    fromAddress: "TrackingUpdates@fedex.com", fromName: "FedEx Delivery Manager",
+    subject: "Your shipment is on the way 327439719584", text,
+  }));
+  assert.deepEqual(withSubject.shipments.map((s) => s.trackingNumber), ["327439719584"]);
+  // Even without the number in the subject, the labelled one wins and the department number is skipped.
+  const noSubject = parseEmail(email({ fromAddress: "TrackingUpdates@fedex.com", subject: "Your shipment is on the way", text }));
+  assert.deepEqual(noSubject.shipments.map((s) => s.trackingNumber), ["327439719584"]);
+  assert.ok(!findTrackingNumbers(text, "").some((c) => c.number === "00000000002026007131"));
+});
