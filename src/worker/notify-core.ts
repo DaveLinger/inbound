@@ -182,7 +182,7 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
 }
 
 /**
- * Turns one device's events into notifications. Delivery problems always go out on their own;
+ * Turns one device's events into notifications. Delivery problems and Amazon sign-in go out on their own;
  * with `combine`, everything else that happened together becomes one summary.
  */
 export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date()): Message[] {

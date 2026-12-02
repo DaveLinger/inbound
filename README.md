@@ -23,6 +23,8 @@ everything you've sent, in one color-coded list.
 
 <img src="docs/screenshots/web.png" alt="Inbound on the web: the package list colored by carrier, a week of arrivals, and recent tracking activity" width="100%">
 
+<img src="docs/screenshots/mac.png" alt="Inbound on the Mac: sections, the package list, and a package's details and tracking history" width="100%">
+
 <img src="docs/screenshots/iphone-list.png" alt="Inbound on iPhone: the package list" width="32%">
 &nbsp;
 <img src="docs/screenshots/iphone-detail.png" alt="Inbound on iPhone: a package's details and tracking history" width="32%">

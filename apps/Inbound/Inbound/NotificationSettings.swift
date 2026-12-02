@@ -4,7 +4,7 @@ import UserNotifications
 /// What the server may notify this device about. Each device keeps its own choices; once push is
 /// switched on they're sent to the server along with the device token.
 enum NotifyEvent: String, CaseIterable, Identifiable {
-    case shipped, outForDelivery, delivered, problem, dateChanged, newPackage, amazon
+    case newPackage, shipped, outForDelivery, delivered, problem, dateChanged, amazon
 
     var id: String { rawValue }
     var key: String { "notify.\(rawValue)" }
@@ -17,19 +17,7 @@ enum NotifyEvent: String, CaseIterable, Identifiable {
         case .problem: "Delivery problems"
         case .dateChanged: "Delivery date changes"
         case .newPackage: "New package added"
-        case .amazon: "Amazon needs you"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .shipped: "The carrier scans it for the first time"
-        case .outForDelivery: "It's on the truck today"
-        case .delivered: "The carrier marks it delivered"
-        case .problem: "Exceptions, missed deliveries, returns to sender"
-        case .dateChanged: "The expected day moves earlier or later"
-        case .newPackage: "Inbound finds a package in a forwarded email"
-        case .amazon: "Amazon signed you out or showed a robot check"
+        case .amazon: "Amazon login needed"
         }
     }
 
@@ -117,8 +105,6 @@ struct NotificationSettingsForm: View {
             if denied {
                 Text("Notifications for Inbound are turned off in \(systemSettingsName). Turn them on there first.")
                     .foregroundStyle(.orange)
-            } else {
-                Text("Your server sends these through the Inbound relay. Each device keeps its own choices.")
             }
         }
 
@@ -152,8 +138,6 @@ struct NotificationSettingsForm: View {
                          ? "Several packages changing at once send one notification, like \u{201C}3 packages out for delivery\u{201D}"
                          : "Every package sends its own notification")
                 }
-            } footer: {
-                Text("Delivery problems always come through on their own.")
             }
             Section {
                 Toggle("Quiet hours", isOn: $quiet)
@@ -162,7 +146,7 @@ struct NotificationSettingsForm: View {
                     DatePicker("Until", selection: minutes($quietEnd), displayedComponents: .hourAndMinute)
                 }
             } footer: {
-                Text(quiet ? "Notifications that arrive during quiet hours wait until they end. Delivery problems still come through." : "")
+                Text(quiet ? "Notifications that arrive during quiet hours wait until they end." : "")
             }
         }
     }
@@ -208,12 +192,7 @@ private struct EventToggle: View {
 
     var body: some View {
         Toggle(isOn: $on) {
-            Label {
-                Text(event.title)
-                Text(event.detail)
-            } icon: {
-                Image(systemName: event.symbol)
-            }
+            Label(event.title, systemImage: event.symbol)
         }
     }
 }

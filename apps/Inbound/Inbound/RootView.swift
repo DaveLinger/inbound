@@ -176,8 +176,6 @@ struct SettingsView: View {
                     Text("The web address of your Inbound server and its password (the same one the web page asks for).")
                 } else if editing {
                     Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
-                } else {
-                    Text("To change the server or password, type over it.")
                 }
             }
             if full && model.isConfigured {
@@ -186,8 +184,6 @@ struct SettingsView: View {
                 serverSections
                 Section {
                     Toggle("Developer mode", isOn: $developerMode)
-                } footer: {
-                    Text("Adds a Debug tab with the emails Inbound received and any lookups that are failing.")
                 }
             }
         }
@@ -234,8 +230,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("Amazon")
-        } footer: {
-            Text("Inbound reads your Amazon order pages on this device, a few at a time, and sends only the delivery status to your server. Your Amazon password and cookies never leave the device.")
         }
     }
 
@@ -258,9 +252,7 @@ struct SettingsView: View {
                     LabeledContent("Forward to") {
                         HStack(spacing: 8) {
                             Text(addr).textSelection(.enabled)
-                            Button { Pasteboard.copy(addr) } label: { Image(systemName: "doc.on.doc") }
-                                .buttonStyle(.borderless)
-                                .help("Copy address")
+                            CopyButton(text: addr, help: "Copy address")
                         }
                     }
                 } header: {
@@ -277,8 +269,6 @@ struct SettingsView: View {
                 KeyRow(name: "17TRACK", detail: "Fallback tracking", set: st.keys.seventeenTrack)
             } header: {
                 Text("Server keys")
-            } footer: {
-                Text("Keys live on the server as Cloudflare secrets and are never sent to the app. Change them with `wrangler secret put`.")
             }
         } else {
             Section("Server") { ProgressView().frame(maxWidth: .infinity) }
@@ -360,5 +350,32 @@ struct FieldRow<Content: View>: View {
         #else
         content
         #endif
+    }
+}
+
+/// Copies, then shows a checkmark for a moment so you know it worked.
+struct CopyButton: View {
+    let text: String
+    var help = "Copy"
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            Pasteboard.copy(text)
+            withAnimation { copied = true }
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                withAnimation { copied = false }
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 24, height: 24)
+                .foregroundStyle(copied ? AnyShapeStyle(.green) : AnyShapeStyle(.tint))
+        }
+        .buttonStyle(.borderless)
+        .sensoryFeedback(.success, trigger: copied) { _, now in now }
+        .help(help)
+        .accessibilityLabel(copied ? "Copied" : help)
     }
 }

@@ -99,15 +99,14 @@ export async function markSeen(db: D1Database, id: string) {
 async function deliver(env: Env, handle: string, prefs: DevicePrefs, fresh: NotifyEvent[]): Promise<number> {
   const db = env.DB;
   if (inQuietHours(prefs)) {
-    // Problems still come through; everything else waits for the morning.
-    const held = fresh.filter((e) => e.kind !== "problem");
-    if (held.length) {
+    // Everything waits for quiet hours to end, problems included.
+    if (fresh.length) {
       const ts = now();
       await db.batch(
-        held.map((e) => db.prepare("INSERT INTO pending_notifications (handle, event, created_at) VALUES (?,?,?)").bind(handle, JSON.stringify(e), ts)),
+        fresh.map((e) => db.prepare("INSERT INTO pending_notifications (handle, event, created_at) VALUES (?,?,?)").bind(handle, JSON.stringify(e), ts)),
       );
     }
-    return sendAll(env, handle, compose(fresh.filter((e) => e.kind === "problem"), prefs));
+    return 0;
   }
   const { results: waiting } = await db
     .prepare("DELETE FROM pending_notifications WHERE handle = ? RETURNING event")
