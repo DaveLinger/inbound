@@ -57,8 +57,7 @@ deploy can't replace the live server with an empty one.
 
 ## Email intake
 
-This part stays in the Cloudflare dashboard and Gmail. The examples use `example.com`; Dave's are
-`track.linger.dev` and a private address.
+This part stays in the Cloudflare dashboard and Gmail. The examples use `example.com`.
 
 1. Cloudflare dashboard → **your domain → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add one for Inbound (for example `track.example.com`), which adds its MX/SPF records.
 2. **Routing rules → Custom address:** pick a hard-to-guess address, like `pkg-x7k2q9@track.example.com` → action **Send to a Worker** → `inbound`. Enter the same address in the app under **Settings → Shipping emails → Forward to**.
