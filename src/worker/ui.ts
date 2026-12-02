@@ -64,6 +64,8 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .row .s { font-size: 13px; }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 1px; }
 #detail { padding: 24px 28px; min-width: 0; --c: var(--ink); --c-bg: var(--panel); }
+/* The list scrolls the page; the detail stays put beside it with its own scroll. */
+#detail { position: sticky; top: var(--hdr, 60px); align-self: start; max-height: calc(100vh - var(--hdr, 60px)); overflow-y: auto; overscroll-behavior: contain; }
 #detail.c-ups { --c: var(--ups); --c-bg: var(--ups-bg); }
 #detail.c-fedex { --c: var(--fedex); --c-bg: var(--fedex-bg); }
 #detail.c-usps { --c: var(--usps); --c-bg: var(--usps-bg); }
@@ -253,7 +255,7 @@ h3.sect { margin: 22px 0 10px; font-size: 12px; font-weight: 700; letter-spacing
   #list { border-right: 0; }
   body[data-pane="list"] #detail { display: none; }
   body[data-pane="detail"] #list, body[data-pane="tab"] #list { display: none; }
-  #detail { padding: 16px; }
+  #detail { padding: 16px; position: static; max-height: none; overflow: visible; }
   #detail h2 { font-size: 23px; }
   .row { padding: 12px 16px; }
   /* Compact "today" summary above the list. */
@@ -794,6 +796,7 @@ function setPane(p) {
 function enterDetail() {
   if (isPhone() && document.body.dataset.pane === "list") { listScroll = scrollY; scrollTo(0, 0); }
   setPane("detail");
+  if (!isPhone()) $("#detail").scrollTop = 0;
   if (isPhone() && !(history.state && history.state.pane === "detail")) history.pushState({ pane: "detail" }, "");
 }
 function leaveDetail() {
