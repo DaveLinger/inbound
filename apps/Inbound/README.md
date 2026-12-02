@@ -35,6 +35,9 @@ open --env INBOUND_SERVER=http://localhost:8788 --env INBOUND_PASSWORD=<test pas
 | `PackageDetail.swift` | Facts, items, tracking history, and actions |
 | `EditForms.swift` | Add a package (with a live carrier check) and edit one |
 | `RootView.swift` | Tabs, sign-in, and Settings (server keys status, forwarding address, developer mode) |
+| `Amazon/` | Amazon sign-in sheet, the hidden page reader and its script (`AmazonWeb`), the text rules (`AmazonParse`, unit-tested in `InboundTests`), and the check runner (`AmazonChecker`) |
 | `DebugScreen.swift` | Developer mode's Debug tab: failing lookups and received emails with their parse results |
 
-Next up: Amazon sign-in and the hidden-browser order checks (PLAN.md, *Amazon tracking from the apps*).
+Tests: `xcodebuild -project Inbound.xcodeproj -scheme Inbound -destination 'platform=macOS' -derivedDataPath build/dd test`.
+
+Amazon reading is built but hasn't seen real signed-in pages yet. With Developer mode on, the Debug tab's "Share last Amazon page" exports a page to tune `AmazonReader.script` against.

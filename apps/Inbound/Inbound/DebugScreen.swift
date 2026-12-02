@@ -4,6 +4,7 @@ import SwiftUI
 /// made of each. Regular use never needs any of this.
 struct DebugScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(AmazonChecker.self) private var amazon
     @State private var selection: String?
 
     var body: some View {
@@ -32,6 +33,27 @@ struct DebugScreen: View {
                 } header: {
                     Text("Failing lookups")
                 }
+                Section {
+                    if amazon.log.isEmpty {
+                        Text(amazon.hasSession ? "No checks yet" : "Not signed in to Amazon").foregroundStyle(.secondary)
+                    }
+                    ForEach(amazon.log) { e in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.title).font(.headline).lineLimit(1)
+                            Text(e.result).font(.subheadline).foregroundStyle(e.ok ? Color.primary : Color.red)
+                            Text(e.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let html = amazon.lastPageHTML, let file = savePage(html) {
+                        ShareLink(item: file) { Label("Share last Amazon page", systemImage: "square.and.arrow.up") }
+                    }
+                } header: {
+                    Text("Amazon checks")
+                } footer: {
+                    if amazon.lastPageHTML != nil {
+                        Text("The shared page is the raw Amazon page, with your name and address. It's for tuning the reader; send it only to yourself.")
+                    }
+                }
                 Section("Recent emails") {
                     ForEach(model.emails) { e in
                         EmailRow(e: e).tag(e.id)
@@ -55,6 +77,12 @@ struct DebugScreen: View {
         }
         .navigationSplitViewStyle(.balanced)
         .task { await reload() }
+    }
+
+    /// Writes the last Amazon page to a temporary file for the share sheet.
+    private func savePage(_ html: String) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("amazon-page.html")
+        do { try html.write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 
     private func reload() async {

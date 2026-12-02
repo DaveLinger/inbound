@@ -150,3 +150,17 @@ struct InboundEmailLog: Codable, Identifiable, Hashable {
     var parseResult: String?
     var outcome: String?
 }
+
+/// `/api/client/amazon/queue`: Amazon orders the app should read, least recently checked first.
+struct AmazonQueue: Codable {
+    struct Item: Codable, Identifiable {
+        var id: String
+        var title: String
+        var orderNumber: String?
+        var status: String
+        var etaDate: String?
+        var url: String
+    }
+    var state: ServerStatus.ClientState?
+    var items: [Item]
+}

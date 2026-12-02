@@ -128,6 +128,20 @@ final class AppModel {
         do { emails = try await c.get("/api/emails") } catch { lastError = error.localizedDescription }
     }
 
+    // MARK: Amazon (read on this device; only parsed fields go to the server)
+
+    func amazonQueue() async throws -> AmazonQueue {
+        try await api().get("/api/client/amazon/queue")
+    }
+
+    func amazonUpdate(_ id: String, _ u: AmazonUpdate) async throws {
+        try await api().send("POST", "/api/shipments/\(id)/client-update", body: try JSONEncoder().encode(u))
+    }
+
+    func setAmazonState(_ state: String, detail: String? = nil) async throws {
+        try await api().send("POST", "/api/client/amazon/state", body: try JSONEncoder().encode(["state": state, "detail": detail]))
+    }
+
     // MARK: Actions
 
     struct NewPackage: Encodable {

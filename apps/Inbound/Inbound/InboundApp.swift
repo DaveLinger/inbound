@@ -3,11 +3,13 @@ import SwiftUI
 @main
 struct InboundApp: App {
     @State private var model = AppModel()
+    @State private var amazon = AmazonChecker()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(amazon)
                 #if os(macOS)
                 .frame(minWidth: 940, minHeight: 560)
                 #endif
@@ -32,6 +34,7 @@ struct InboundApp: App {
         Settings {
             SettingsView()
                 .environment(model)
+                .environment(amazon)
                 .frame(width: 440)
                 .padding()
         }

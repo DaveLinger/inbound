@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AmazonChecker.self) private var amazon
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -12,17 +13,27 @@ struct RootView: View {
                 SignInView()
             }
         }
+        // The hidden browser that reads Amazon pages lives in the window, out of sight.
+        .background(alignment: .topLeading) { AmazonReaderHost(reader: amazon.reader).frame(width: 1, height: 1).allowsHitTesting(false) }
         // Fresh on launch, on coming back to the app, and every five minutes while it's open.
+        // Amazon pages are read at most every 30 minutes (AmazonChecker.minGap).
         .task(id: model.isConfigured) {
             guard model.isConfigured else { return }
             await model.load()
+            await amazon.runIfDue(model)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
                 await model.load()
+                await amazon.runIfDue(model)
             }
         }
         .onChange(of: phase) { _, now in
-            if now == .active, model.isConfigured { Task { await model.load() } }
+            if now == .active, model.isConfigured {
+                Task {
+                    await model.load()
+                    await amazon.runIfDue(model)
+                }
+            }
         }
     }
 }
@@ -69,7 +80,9 @@ struct SettingsView: View {
     /// false on the sign-in screen: just the server address and password.
     var full = true
     @Environment(AppModel.self) private var model
+    @Environment(AmazonChecker.self) private var amazon
     @AppStorage("developerMode") private var developerMode = false
+    @State private var amazonSignIn = false
     @State private var server = ""
     @State private var password = ""
     @State private var busy = false
@@ -108,6 +121,7 @@ struct SettingsView: View {
                 }
             }
             if full && model.isConfigured {
+                amazonSection
                 serverSections
                 Section {
                     Toggle("Developer mode", isOn: $developerMode)
@@ -118,7 +132,57 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { if server.isEmpty { server = model.serverURL } }
-        .task(id: model.isConfigured) { if full && model.isConfigured { await model.loadStatus() } }
+        .task(id: model.isConfigured) {
+            if full && model.isConfigured {
+                await amazon.refreshSession()
+                await model.loadStatus()
+            }
+        }
+        .sheet(isPresented: $amazonSignIn) {
+            AmazonSignInView { ok in
+                if ok { Task { await amazon.signedIn(model) } }
+            }
+        }
+    }
+
+    /// Amazon's own sign-in, inside the app. The checks need it; the password never leaves Amazon's page.
+    @ViewBuilder
+    private var amazonSection: some View {
+        Section {
+            LabeledContent("Status") {
+                Text(amazonStatus.text).foregroundStyle(amazonStatus.warn ? .orange : .secondary)
+            }
+            if amazon.hasSession {
+                Button {
+                    Task { await amazon.run(model) }
+                } label: {
+                    HStack {
+                        Text(amazon.running ? (amazon.progress ?? "Checking…") : "Check Amazon now")
+                        if amazon.running { Spacer(); ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(amazon.running)
+            }
+            Button(amazon.hasSession && !amazonStatus.warn ? "Sign in again…" : "Sign in to Amazon…") { amazonSignIn = true }
+            if amazon.hasSession {
+                Button("Sign out of Amazon", role: .destructive) { Task { await amazon.signOut(model) } }
+            }
+        } header: {
+            Text("Amazon")
+        } footer: {
+            Text("Inbound reads your Amazon order pages on this device, a few at a time, and sends only the delivery status to your server. Your Amazon password and cookies never leave the device.")
+        }
+    }
+
+    private var amazonStatus: (text: String, warn: Bool) {
+        if !amazon.hasSession { return ("Not signed in", false) }
+        switch model.status?.amazon?.value {
+        case "signed_out": return ("Amazon asked you to sign in again", true)
+        case "challenge": return ("Amazon showed a robot check. Sign in again to clear it.", true)
+        default:
+            if let last = amazon.lastRun { return ("Signed in · checked " + last.formatted(.relative(presentation: .named)), false) }
+            return ("Signed in", false)
+        }
     }
 
     @ViewBuilder

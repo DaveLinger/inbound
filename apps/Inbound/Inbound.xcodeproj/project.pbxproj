@@ -14,8 +14,12 @@
 		399DEFA08BD00D63C9C7CDC2 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DD53CDA2FC79C0E11D7830 /* Keychain.swift */; };
 		43187E7287FBA9686E387F37 /* EditForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E844652763CDDB1AEE53CBE /* EditForms.swift */; };
 		517AE624DF85D94FC4EABAEB /* ListScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = D68D5C39BB3B3B12BFBE8516 /* ListScreens.swift */; };
+		5FDDEF126C1C104EF6504392 /* AmazonChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */; };
+		608348F6B440BF82796DD59B /* AmazonParseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304EE29A52BDF4BA53AE5220 /* AmazonParseTests.swift */; };
 		62AF1B02F0AE73EA86D4C968 /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3628E90EE6923C3E22B4C1E /* Formatting.swift */; };
 		7034F2688C5409049CA82198 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91639CB379A3821CA8EE307E /* Theme.swift */; };
+		7E3A387C1D491C7E4D50380A /* AmazonParse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */; };
+		87290797E9995AF0377DE150 /* AmazonWeb.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */; };
 		8E744F99672881D6D7F1039F /* DebugScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15472323D54A70608AD2BAC5 /* DebugScreen.swift */; };
 		9566D53E039E6BF14EDB9929 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19A4209890D6454F0E17EB6F /* AppModel.swift */; };
 		A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C77B180FB133DBA10F62D01 /* PackageDetail.swift */; };
@@ -23,15 +27,30 @@
 		C60FA6E73FB6E41E1FA3DA8D /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD5CA19D7B58AD4CC0DB3EC4 /* APIClient.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		CCB416AF5441BAA1071A76CC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 77FD5E903B763503F7930B83 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CA03174B0571BF248180F331;
+			remoteInfo = Inbound;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		06DD5840B670769EDE208CF3 /* InboundTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = InboundTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C77B180FB133DBA10F62D01 /* PackageDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageDetail.swift; sourceTree = "<group>"; };
 		1138280CDF7A406D215A08E4 /* Inbound.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Inbound.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		15472323D54A70608AD2BAC5 /* DebugScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugScreen.swift; sourceTree = "<group>"; };
 		19A4209890D6454F0E17EB6F /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		26DD53CDA2FC79C0E11D7830 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		304EE29A52BDF4BA53AE5220 /* AmazonParseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParseTests.swift; sourceTree = "<group>"; };
 		3E844652763CDDB1AEE53CBE /* EditForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditForms.swift; sourceTree = "<group>"; };
 		53C7F035F87177A9BCD6EBCD /* PackageRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageRow.swift; sourceTree = "<group>"; };
+		892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParse.swift; sourceTree = "<group>"; };
 		91639CB379A3821CA8EE307E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonChecker.swift; sourceTree = "<group>"; };
+		A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonWeb.swift; sourceTree = "<group>"; };
 		ADCB7C3F68DA3395343D28AC /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		B6C3504E65B0D04A237E6E0B /* InboundApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboundApp.swift; sourceTree = "<group>"; };
 		BEE5DE285383E222143F23E8 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -42,10 +61,29 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		32C87F08A543F5F1E873802C /* Amazon */ = {
+			isa = PBXGroup;
+			children = (
+				A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */,
+				892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */,
+				A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */,
+			);
+			path = Amazon;
+			sourceTree = "<group>";
+		};
+		B856AA5FA88CD331AEB0B45E /* InboundTests */ = {
+			isa = PBXGroup;
+			children = (
+				304EE29A52BDF4BA53AE5220 /* AmazonParseTests.swift */,
+			);
+			path = InboundTests;
+			sourceTree = "<group>";
+		};
 		C8853888EF2E6AD228295400 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				1138280CDF7A406D215A08E4 /* Inbound.app */,
+				06DD5840B670769EDE208CF3 /* InboundTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -67,6 +105,7 @@
 				53C7F035F87177A9BCD6EBCD /* PackageRow.swift */,
 				ADCB7C3F68DA3395343D28AC /* RootView.swift */,
 				91639CB379A3821CA8EE307E /* Theme.swift */,
+				32C87F08A543F5F1E873802C /* Amazon */,
 			);
 			path = Inbound;
 			sourceTree = "<group>";
@@ -75,6 +114,7 @@
 			isa = PBXGroup;
 			children = (
 				D4AA97CDAA0671E7CC520ABD /* Inbound */,
+				B856AA5FA88CD331AEB0B45E /* InboundTests */,
 				C8853888EF2E6AD228295400 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -82,6 +122,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		4611148B78DD537908992542 /* InboundTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 85476769FC5FBBACA8F3DF6E /* Build configuration list for PBXNativeTarget "InboundTests" */;
+			buildPhases = (
+				113B0F1DF8B61D53A059212C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0F8C437AC4FCCB537910FB9D /* PBXTargetDependency */,
+			);
+			name = InboundTests;
+			packageProductDependencies = (
+			);
+			productName = InboundTests;
+			productReference = 06DD5840B670769EDE208CF3 /* InboundTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		CA03174B0571BF248180F331 /* Inbound */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F2B06C32D06E09279D7100C1 /* Build configuration list for PBXNativeTarget "Inbound" */;
@@ -130,6 +188,7 @@
 			projectRoot = "";
 			targets = (
 				CA03174B0571BF248180F331 /* Inbound */,
+				4611148B78DD537908992542 /* InboundTests */,
 			);
 		};
 /* End PBXProject section */
@@ -146,11 +205,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		113B0F1DF8B61D53A059212C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				608348F6B440BF82796DD59B /* AmazonParseTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9EED7ED290FEE41BD4ADB8DB /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				C60FA6E73FB6E41E1FA3DA8D /* APIClient.swift in Sources */,
+				5FDDEF126C1C104EF6504392 /* AmazonChecker.swift in Sources */,
+				7E3A387C1D491C7E4D50380A /* AmazonParse.swift in Sources */,
+				87290797E9995AF0377DE150 /* AmazonWeb.swift in Sources */,
 				9566D53E039E6BF14EDB9929 /* AppModel.swift in Sources */,
 				8E744F99672881D6D7F1039F /* DebugScreen.swift in Sources */,
 				43187E7287FBA9686E387F37 /* EditForms.swift in Sources */,
@@ -167,6 +237,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0F8C437AC4FCCB537910FB9D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CA03174B0571BF248180F331 /* Inbound */;
+			targetProxy = CCB416AF5441BAA1071A76CC /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1094B46BD81B7509AE6F4432 /* Debug */ = {
@@ -270,6 +348,52 @@
 			};
 			name = Debug;
 		};
+		147EF3DBBE7217589144D19F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linger.InboundTests;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Inbound.app/Contents/MacOS/Inbound";
+			};
+			name = Debug;
+		};
+		7050036393F551BD9C3619E2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.linger.InboundTests;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Inbound.app/Contents/MacOS/Inbound";
+			};
+			name = Release;
+		};
 		8778842B31434C5C3502F9CF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -372,6 +496,15 @@
 			buildConfigurations = (
 				1094B46BD81B7509AE6F4432 /* Debug */,
 				8778842B31434C5C3502F9CF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		85476769FC5FBBACA8F3DF6E /* Build configuration list for PBXNativeTarget "InboundTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				147EF3DBBE7217589144D19F /* Debug */,
+				7050036393F551BD9C3619E2 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
