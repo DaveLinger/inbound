@@ -48,7 +48,6 @@ main { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; min-heigh
 .row.outbound .days { order: 2; }
 /* Progress fill: a stronger shade of the row's own color sweeps across as the package travels. */
 .row[style*="--p"] { background-image: linear-gradient(90deg, color-mix(in srgb, currentColor 16%, transparent) var(--p), transparent var(--p)); }
-.row.outbound[style*="--p"] { background-image: linear-gradient(270deg, color-mix(in srgb, currentColor 16%, transparent) var(--p), transparent var(--p)); }
 .row.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row.delivered { opacity: 0.6; }
 .days { text-align: center; }
