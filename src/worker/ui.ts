@@ -849,7 +849,7 @@ function dashModel() {
     later: open.filter((s) => dueIn(s) > 6).length,
     undated: open.filter((s) => dueIn(s) === null).length,
     delivered: all.filter((s) => s.status === "delivered").length,
-    review: open.filter((s) => s.status === "exception" || s.needs_review || late.includes(s)).length,
+    review: open.filter((s) => s.status === "exception" || s.needs_review || late.includes(s)),
     ofd: open.filter((s) => s.status === "out_for_delivery").length,
   };
 }
@@ -884,8 +884,19 @@ function dashRest(m) {
     esc(e.title) + (e.location ? " · " + esc(place(e.location)) : "") + '</small></div></div><time title="' + esc(new Date(e.timestamp).toLocaleString()) + '">' + esc(ago(e.timestamp)) + "</time></li>").join("")
     : '<li class="emptyfeed">No tracking updates yet.</li>';
   return '<div class="tiles">' + tile("truck", m.week, "Due this week") + tile("pin", m.ofd, "Out for delivery") +
-      tile("alert", m.review, "Need a look", m.review ? "alert" : "") + tile("check", m.delivered, "Delivered, not archived") + "</div>" +
-    '<div class="cards"><div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div></div>";
+      tile("alert", m.review.length, "Need a look", m.review.length ? "alert" : "") + tile("check", m.delivered, "Delivered, not archived") + "</div>" +
+    '<div class="cards">' + reviewCard(m) + '<div class="card"><h3>Recent activity</h3><ul class="feed">' + feed + "</ul></div></div>";
+}
+
+/** What "Need a look" counts, one row each, with the reason. */
+function reviewCard(m) {
+  if (!m.review.length) return "";
+  const why = (s) => s.status === "exception" ? (s.status_text || "The carrier reported a problem")
+    : m.late.includes(s) ? "Late: was due " + new Date(s.eta_date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+    : "Read from an email Inbound wasn't sure about. Check the details; saving an edit clears this.";
+  return '<div class="card review"><h3>Need a look</h3><ul class="feed">' + m.review.map((s) =>
+    '<li data-open="' + esc(s.id) + '"><span class="dot ' + esc(s.carrier || "") + '"></span><div class="what"><div>' + esc(s.title) + "</div><div><small>" + esc(why(s)) + "</small></div></div><span></span></li>").join("") +
+    "</ul></div>";
 }
 
 function renderDashboard() {
