@@ -123,6 +123,8 @@ app.patch("/api/shipments/:id", async (c) => {
   if (patch.eta_date !== undefined) patch.eta_source = patch.eta_date ? "manual" : null;
   // A title you typed is yours: app updates (Amazon item names) won't replace it.
   if (patch.title !== undefined) patch.title_locked = 1;
+  // Any edit means you've looked at it: the "review" tag goes (the apps don't send this field).
+  if (patch.needs_review === undefined) patch.needs_review = 0;
   const s = await updateShipment(c.env.DB, c.req.param("id"), patch);
   // Your own edit (a new date, say) isn't news to send you.
   if (s) await markSeen(c.env.DB, s.id);

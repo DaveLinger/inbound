@@ -893,7 +893,8 @@ function reviewCard(m) {
   if (!m.review.length) return "";
   const why = (s) => s.status === "exception" ? (s.status_text || "The carrier reported a problem")
     : m.late.includes(s) ? "Late: was due " + new Date(s.eta_date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
-    : "Read from an email Inbound wasn't sure about. Check the details; saving an edit clears this.";
+    : s.tracking_number ? "The tracking number was a guess from the email. Check it; saving an edit clears this."
+    : "Check the details from the email; saving an edit clears this.";
   return '<div class="card review"><h3>Need a look</h3><ul class="feed">' + m.review.map((s) =>
     '<li data-open="' + esc(s.id) + '"><span class="dot ' + esc(s.carrier || "") + '"></span><div class="what"><div>' + esc(s.title) + "</div><div><small>" + esc(why(s)) + "</small></div></div><span></span></li>").join("") +
     "</ul></div>";

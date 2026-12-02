@@ -141,7 +141,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
       statusText: p.statusText ?? null,
       etaDate: p.etaDate ?? null,
       etaSource: "email",
-      needsReview: p.confidence === "low",
+      needsReview: needsReview(p),
       createdVia: "email",
       sourceEmailId: emailId,
       carrierUrl: p.trackUrl ?? null,
@@ -153,6 +153,15 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
   const outcome = created ? "created" : "updated";
   await log(outcome, result);
   return { outcome, emailId, result, shipmentIds: ids };
+}
+
+/**
+ * Worth a second look: a tracking number the parser only guessed at (no "tracking" label or
+ * carrier link near it). A missing number isn't: Amazon's emails never carry one, and the apps
+ * fill it in from Amazon.
+ */
+export function needsReview(p: { confidence: string; trackingNumber?: string | null }): boolean {
+  return p.confidence === "low" && !!p.trackingNumber;
 }
 
 /** Cloudflare `email` handler entry point. */
