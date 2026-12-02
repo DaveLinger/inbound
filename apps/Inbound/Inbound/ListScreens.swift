@@ -1,0 +1,198 @@
+import SwiftUI
+
+struct PackagesScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: String?
+    @State private var filter = "all"
+
+    private var rows: [Shipment] {
+        filter == "all" ? model.active : model.active.filter { $0.direction == filter }
+    }
+
+    private var title: String {
+        switch filter {
+        case "inbound": "Incoming"
+        case "outbound": "Outgoing"
+        default: "Packages"
+        }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            List(selection: $selection) {
+                ForEach(rows) { s in
+                    PackageRow(s: s)
+                        .tag(s.id)
+                        .listRowBackground(RowBackground(s: s, selected: selection == s.id))
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparatorTint(.primary.opacity(0.08))
+                        .packageActions(s, model: model)
+                }
+            }
+            .listStyle(.plain)
+            .overlay {
+                if rows.isEmpty && model.lastLoaded != nil {
+                    ContentUnavailableView("Nothing on the way", systemImage: "shippingbox", description: Text("Packages from your emails show up here."))
+                }
+            }
+            .safeAreaInset(edge: .bottom) { ErrorBanner() }
+            .refreshable { await model.load() }
+            .navigationTitle(title)
+            .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
+            .toolbar {
+                ToolbarItem {
+                    Menu {
+                        Picker("Show", selection: $filter) {
+                            Text("All").tag("all")
+                            Text("Incoming").tag("inbound")
+                            Text("Outgoing").tag("outbound")
+                        }
+                    } label: {
+                        Label("Filter", systemImage: filter == "all" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { model.showingAdd = true } label: { Label("Add Package", systemImage: "plus") }
+                }
+            }
+        } detail: {
+            if let selection {
+                PackageDetail(id: selection)
+            } else {
+                ContentUnavailableView("No package selected", systemImage: "shippingbox")
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .sheet(isPresented: $model.showingAdd) {
+            AddPackageView { created in selection = created.id }
+        }
+    }
+}
+
+struct ArchiveScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: String?
+    @State private var query = ""
+
+    /// Every word must appear somewhere: name, store, recipient, numbers, carrier or item names.
+    private var groups: [(month: String, rows: [Shipment])] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        let hits = model.archived.filter { s in
+            guard !words.isEmpty else { return true }
+            let hay = [s.title, s.merchant, s.counterparty, s.trackingNumber, s.orderNumber, Carrier.name(s.carrier), s.statusText,
+                       s.itemList.map(\.name).joined(separator: " ")]
+                .compactMap { $0 }.joined(separator: " ").lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+        var out: [(month: String, rows: [Shipment])] = []
+        for s in hits {
+            let key = Fmt.monthKey(s)
+            if out.last?.month == key { out[out.count - 1].rows.append(s) } else { out.append((key, [s])) }
+        }
+        return out
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            let groups = groups
+            List(selection: $selection) {
+                ForEach(groups, id: \.month) { g in
+                    Section(g.month) {
+                        ForEach(g.rows) { s in
+                            PackageRow(s: s)
+                                .tag(s.id)
+                                .listRowBackground(RowBackground(s: s, selected: selection == s.id))
+                                .listRowInsets(EdgeInsets())
+                                .packageActions(s, model: model)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, prompt: "Search \(model.archived.count.formatted()) packages")
+            .overlay {
+                if !model.archiveLoaded {
+                    ProgressView()
+                } else if groups.isEmpty {
+                    if query.isEmpty {
+                        ContentUnavailableView("Nothing archived yet", systemImage: "archivebox")
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                    }
+                }
+            }
+            .refreshable { await model.loadArchive() }
+            .navigationTitle("Archive")
+            .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
+        } detail: {
+            if let selection {
+                PackageDetail(id: selection)
+            } else {
+                ContentUnavailableView("No package selected", systemImage: "archivebox")
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .task { if !model.archiveLoaded { await model.loadArchive() } }
+    }
+}
+
+struct ErrorBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let e = model.lastError {
+            Label(e, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .padding(8)
+                .frame(maxWidth: .infinity)
+                .background(.red.opacity(0.15))
+                .foregroundStyle(.red)
+        }
+    }
+}
+
+extension View {
+    /// Swipe actions on iPhone, a right-click menu on the Mac.
+    func packageActions(_ s: Shipment, model: AppModel) -> some View {
+        self
+            .swipeActions(edge: .trailing) {
+                if s.archivedAt == nil {
+                    Button { Task { await model.archive(s.id) } } label: { Label("Archive", systemImage: "archivebox") }
+                        .tint(.indigo)
+                }
+            }
+            .swipeActions(edge: .leading) {
+                if !s.isDelivered {
+                    Button { Task { await model.markDelivered(s.id) } } label: { Label("Delivered", systemImage: "checkmark") }
+                        .tint(.green)
+                }
+            }
+            .contextMenu {
+                if !s.isDelivered {
+                    Button { Task { await model.markDelivered(s.id) } } label: { Label("Mark Delivered", systemImage: "checkmark") }
+                }
+                if s.archivedAt == nil {
+                    Button { Task { await model.archive(s.id) } } label: { Label("Archive", systemImage: "archivebox") }
+                }
+                if let n = s.trackingNumber {
+                    Button { Pasteboard.copy(n) } label: { Label("Copy Tracking Number", systemImage: "doc.on.doc") }
+                }
+                if let url = Carrier.trackURL(s) {
+                    Link(destination: url) { Label("Open Carrier Page", systemImage: "safari") }
+                }
+            }
+    }
+}
+
+enum Pasteboard {
+    static func copy(_ s: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+        #else
+        UIPasteboard.general.string = s
+        #endif
+    }
+}

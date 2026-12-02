@@ -126,6 +126,15 @@ A quick test with **one CLI script that tracks one UPS and one FedEx number** se
 
 - **Aggregator fallback (built 2026-12-01, needs a 17TRACK key):** for numbers no direct adapter can track (UPS while its app is on hold, USPS numbers blocked by the MID rule, DHL, OnTrac, LaserShip, international), fall back to an aggregator such as 17TRACK's official API, which covers thousands of carriers and pushes updates by webhook. It would be a single `aggregator` adapter in `src/carriers/`. The poller calls it only after the direct carrier returns 401/403/404, or when detection finds no carrier, so the free or cheap quota goes to the hard cases. Before building: check the quota, pricing and terms (registration-based plans, auto-detect accuracy, whether personal use is allowed), and that the data source is the API, not scraping the consumer site.
 
+### Native apps (started 2026-12-01)
+
+`apps/Inbound`: one SwiftUI project (XcodeGen, `project.yml`) that builds for both Mac and iPhone from the same code, with a native UI rather than a web view. It runs without the paid Apple account: the Mac build is signed to run locally, and the iPhone uses a free Personal Team with a rebuild every 7 days. No push until the paid account. Built so far: sign-in (Keychain), Packages with an In/Out filter, Archive with search and month groups, package detail (facts, items, tracking history), add with a live carrier check, edit, mark delivered, archive, delete, and a carrier "check now". Amazon checks run mostly while the app is open; more background work is a later question.
+
+Next, in Settings:
+- **Amazon:** sign in through an in-app browser, then run the hidden-browser order checks.
+- **Server keys:** a read-only status of which keys the server has (FedEx, UPS, USPS, Anthropic). The keys stay Worker secrets, set with `wrangler secret put`, and are never typed into the app (decision pending, Dave).
+- **Developer mode:** a toggle that adds a Debug section with the Emails list, poll errors and Amazon read errors. Regular users never need the Emails list.
+
 ### Amazon tracking from the apps
 
 Amazon has no tracking API, and orders it delivers itself have no carrier number. Deliveries handles this by having you sign in to Amazon inside the app, then reading your order pages from the device. Junecloud says passwords you enter "are not sent to our servers." Inbound does the same.

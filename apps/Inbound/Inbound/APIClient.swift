@@ -1,0 +1,43 @@
+import Foundation
+
+struct APIError: LocalizedError {
+    var message: String
+    var status: Int = 0
+    var errorDescription: String? { message }
+}
+
+/// Talks to the Inbound worker with the same basic auth the web page uses.
+struct APIClient {
+    var base: URL
+    var password: String
+
+    func get<T: Decodable>(_ path: String, as: T.Type = T.self) async throws -> T {
+        try JSONDecoder.api.decode(T.self, from: try await send("GET", path))
+    }
+
+    func send<T: Decodable>(_ method: String, _ path: String, json: some Encodable, as: T.Type = T.self) async throws -> T {
+        try JSONDecoder.api.decode(T.self, from: try await send(method, path, body: try JSONEncoder().encode(json)))
+    }
+
+    /// Raw response body for calls whose result we don't need (or decode twice, like detail).
+    @discardableResult
+    func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        guard let url = URL(string: path, relativeTo: base) else { throw APIError(message: "Bad address: \(path)") }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 30
+        req.setValue("Basic " + Data("app:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            if code == 401 { throw APIError(message: "Wrong password", status: code) }
+            let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+            throw APIError(message: msg ?? HTTPURLResponse.localizedString(forStatusCode: code).capitalized, status: code)
+        }
+        return data
+    }
+}

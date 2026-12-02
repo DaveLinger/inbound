@@ -1,0 +1,171 @@
+import Foundation
+import Observation
+
+/// Everything the screens share: the server connection, both lists, and the actions.
+@Observable
+final class AppModel {
+    static let defaultServer = "https://inbound.linger.dev"
+
+    var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? AppModel.defaultServer
+    private(set) var hasPassword = Keychain.read("password") != nil
+
+    var active: [Shipment] = []
+    var archived: [Shipment] = []
+    var archiveLoaded = false
+    var loading = false
+    var lastError: String?
+    var lastLoaded: Date?
+    var showingAdd = false
+
+    var isConfigured: Bool { hasPassword && URL(string: serverURL) != nil }
+
+    init() {
+        #if DEBUG
+        // Local testing: `open --env INBOUND_SERVER=… --env INBOUND_PASSWORD=… Inbound.app` signs in
+        // without typing. Debug builds only.
+        let env = ProcessInfo.processInfo.environment
+        if let server = env["INBOUND_SERVER"], let pw = env["INBOUND_PASSWORD"] {
+            UserDefaults.standard.set(server, forKey: "serverURL")
+            Keychain.write("password", pw)
+            serverURL = server
+            hasPassword = true
+        }
+        #endif
+    }
+
+    private var client: APIClient? {
+        guard let url = URL(string: serverURL), let pw = Keychain.read("password") else { return nil }
+        return APIClient(base: url, password: pw)
+    }
+
+    private func api() throws -> APIClient {
+        guard let c = client else { throw APIError(message: "Sign in to your Inbound server first") }
+        return c
+    }
+
+    /// Checks the address and password against the server before keeping them.
+    func connect(server: String, password: String) async throws {
+        let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: trimmed), url.scheme == "https" || url.host == "localhost" else {
+            throw APIError(message: "Enter an https:// address")
+        }
+        let _: [Shipment] = try await APIClient(base: url, password: password).get("/api/shipments")
+        UserDefaults.standard.set(trimmed, forKey: "serverURL")
+        Keychain.write("password", password)
+        serverURL = trimmed
+        hasPassword = true
+        await load()
+    }
+
+    func signOut() {
+        Keychain.delete("password")
+        hasPassword = false
+        active = []
+        archived = []
+        archiveLoaded = false
+    }
+
+    // MARK: Loading
+
+    func load() async {
+        guard let c = client else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            active = try await c.get("/api/shipments")
+            if archiveLoaded { archived = try await c.get("/api/shipments?archived=1") }
+            lastError = nil
+            lastLoaded = .now
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func loadArchive() async {
+        guard let c = client else { return }
+        do {
+            archived = try await c.get("/api/shipments?archived=1")
+            archiveLoaded = true
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func shipment(_ id: String) -> Shipment? {
+        active.first { $0.id == id } ?? archived.first { $0.id == id }
+    }
+
+    func detail(_ id: String) async throws -> ShipmentDetail {
+        let data = try await api().send("GET", "/api/shipments/\(id)")
+        let s = try JSONDecoder.api.decode(Shipment.self, from: data)
+        let extra = try JSONDecoder.api.decode(ShipmentExtras.self, from: data)
+        replace(s)
+        return ShipmentDetail(shipment: s, events: extra.events, sourceEmail: extra.sourceEmail)
+    }
+
+    private func replace(_ s: Shipment) {
+        if let i = active.firstIndex(where: { $0.id == s.id }) {
+            // The list has started_at; a single fetch doesn't.
+            var merged = s
+            merged.startedAt = active[i].startedAt
+            active[i] = merged
+        }
+        if let i = archived.firstIndex(where: { $0.id == s.id }) { archived[i] = s }
+    }
+
+    // MARK: Actions
+
+    struct NewPackage: Encodable {
+        var tracking_number: String?
+        var title: String?
+        var direction: String
+        var merchant: String?
+        var counterparty: String?
+        var eta_date: String?
+    }
+
+    private struct Created: Decodable { var shipment: Shipment }
+
+    func add(_ p: NewPackage) async throws -> Shipment {
+        let created: Created = try await api().send("POST", "/api/shipments", json: p)
+        await load()
+        return created.shipment
+    }
+
+    func detect(_ number: String) async -> CarrierGuess? {
+        guard let q = number.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        return try? await client?.get("/api/detect?n=\(q)")
+    }
+
+    /// Fields to change; a nil value clears the field.
+    func update(_ id: String, _ patch: [String: String?]) async throws {
+        let s: Shipment = try await api().send("PATCH", "/api/shipments/\(id)", json: patch)
+        replace(s)
+    }
+
+    func markDelivered(_ id: String) async {
+        await act { try await $0.send("POST", "/api/shipments/\(id)/delivered") }
+    }
+
+    func archive(_ id: String) async {
+        await act { try await $0.send("POST", "/api/shipments/\(id)/archive") }
+    }
+
+    func delete(_ id: String) async {
+        await act { try await $0.send("DELETE", "/api/shipments/\(id)") }
+    }
+
+    func refresh(_ id: String) async {
+        await act { try await $0.send("POST", "/api/shipments/\(id)/refresh") }
+    }
+
+    private func act(_ f: (APIClient) async throws -> Data) async {
+        do {
+            _ = try await f(try api())
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        await load()
+    }
+}
