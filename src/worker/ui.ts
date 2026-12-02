@@ -715,7 +715,7 @@ function showAdd() {
     '<input name="title" placeholder="Name (e.g. Drill bits)">' +
     '<select name="direction"><option value="inbound">Coming to me</option><option value="outbound">Sent by me</option></select>' +
     '<select name="category"><option value="">Category (optional)</option><option>return</option><option>sale</option><option>gift</option><option>warranty</option><option>personal</option><option>other</option></select>' +
-    '<select name="carrier"><option value="">Carrier: from the number</option><option value="other">Another carrier (not tracked)</option></select>' +
+    '<select name="carrier"><option value="">Carrier: from the number</option><option value="other">Other carrier (not tracked)</option></select>' +
     '<div class="other-fields" hidden><input name="carrier_name" placeholder="Carrier name (e.g. DHL)"><label class="muted small">Expected delivery <input type="date" name="eta_date"></label></div>' +
     '<button class="primary">Add</button><p class="err" id="addErr"></p></form>' +
     '<h2>Import from Deliveries</h2><p class="muted">Choose a .deliveries export. Archived packages are stored as history and only looked up when you open one; re-importing the same file skips packages already here.</p>' +

@@ -79,6 +79,7 @@ export async function withSettings(env: Env): Promise<Env> {
   if (!env.DB) return env;
   try {
     await ensureSchema(env.DB);
+    if (env.IMPORT_SECRETS === "1") await (imported ??= importSecrets(env));
     const { values } = await readStored(env);
     const merged: Record<string | symbol, unknown> = { ...env, [RAW]: env };
     for (const [k, v] of Object.entries(values)) if (!fromEnv(env, k as Name)) merged[k] = v;
@@ -87,6 +88,33 @@ export async function withSettings(env: Env): Promise<Env> {
     console.error("settings", e);
     return env;
   }
+}
+
+let imported: Promise<void> | undefined;
+
+/**
+ * Moves keys set as Worker secrets into the settings table (encrypted), so the secrets can be
+ * deleted and the keys managed from the apps. Turned on for one deploy with IMPORT_SECRETS=1.
+ * Logs names only.
+ */
+async function importSecrets(env: Env): Promise<void> {
+  const ts = new Date().toISOString();
+  const names: Name[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  for (const n of [...SECRET, ...PLAIN]) {
+    const v = fromEnv(env, n);
+    if (!v) continue;
+    const stored = isSecret(n) ? await encrypt(env, v) : v;
+    if (isSecret(n) && (await decrypt(env, stored)) !== v) throw new Error(`import: ${n} didn't round-trip`);
+    names.push(n);
+    stmts.push(
+      env.DB.prepare(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      ).bind(n, stored, ts),
+    );
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  console.log("imported settings:", names.join(", ") || "(none)");
 }
 
 // MARK: What the apps see

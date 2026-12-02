@@ -20,4 +20,6 @@ export interface Env {
   AUTO_ARCHIVE_DAYS?: string;
   /** Push relay that holds the APNs key (default https://push.linger.dev). */
   RELAY_URL?: string;
+  /** "1" copies keys set as Worker secrets into the settings table, so the secrets can be deleted. */
+  IMPORT_SECRETS?: string;
 }

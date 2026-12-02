@@ -37,7 +37,7 @@ struct AddPackageView: View {
                     TextField("Name", text: $title, prompt: Text("What's in it (optional with a number)"))
                     Picker("Carrier", selection: $otherCarrier) {
                         Text("From the number").tag(false)
-                        Text("Another carrier").tag(true)
+                        Text("Other carrier").tag(true)
                     }
                     if otherCarrier {
                         TextField("Carrier name", text: $carrierName, prompt: Text("e.g. DHL"))

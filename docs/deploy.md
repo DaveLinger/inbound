@@ -42,6 +42,12 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
 `SEVENTEEN_TRACK_KEY`, `INGEST_ADDRESS`, …; the full list is in `wrangler.jsonc`) wins over the app,
 and the app shows it as set on the server without letting it be changed there.
 
+**Moving secrets into the app.** Cloudflare won't show a secret once it's set, but the Worker can
+read it. Deploy once with `npm run deploy -- --var IMPORT_SECRETS:1` and open the server's `/health`.
+Every key and setup value set as a secret gets copied into the settings table, encrypted. Then
+delete those secrets with `npx wrangler secret delete NAME`, keeping `APP_PASSWORD`, and run
+`npm run deploy` again without the flag. From then on the keys are managed in the app.
+
 **Your own domain:** add `"routes": [{ "pattern": "inbound.example.com", "custom_domain": true }]` to
 `wrangler.jsonc` and deploy again.
 
