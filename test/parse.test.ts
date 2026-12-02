@@ -277,3 +277,10 @@ test("Informed Delivery digest: per-section status and ETA, never the digest dat
     ["9400046709404526352321", "label_created", undefined, undefined],
   ]);
 });
+
+test("numbers inside unrelated links aren't tracking numbers (TikTok's policy link)", () => {
+  const text = `Your order is on the way!\n\nUSPS Standard shipping: 9200969970001793158719\n\nThe TikTok Buyer Policy\n<https://seller-us.tiktok.com/university/essay?knowledge_id=830155998921363>\napplies.`;
+  assert.deepEqual(findTrackingNumbers(text, "").map((c) => c.number), ["9200969970001793158719"]);
+  // Carrier links in the plain text still count.
+  assert.deepEqual(findTrackingNumbers("Track: https://www.fedex.com/fedextrack/?trknbr=830155998921363", "").map((c) => c.number), ["830155998921363"]);
+});

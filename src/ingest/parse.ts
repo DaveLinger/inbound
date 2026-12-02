@@ -125,7 +125,12 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
     if (!prev || (strong && !prev.strong)) found.set(n, { number: n, carrier, strong });
   };
 
-  for (const url of extractLinks(html)) {
+  // Links count only through the carrier/tracking patterns below. Any other number inside a URL
+  // (a help-article id, a campaign id) isn't a tracking number, so URLs are cut out of the text.
+  const textLinks = text.match(/https?:\/\/[^\s<>"]+/gi) ?? [];
+  text = text.replace(/<?https?:\/\/[^\s<>"]+>?/gi, " ");
+
+  for (const url of [...extractLinks(html), ...textLinks]) {
     for (const [re, hint] of URL_PARAM_PATTERNS) {
       const m = re.exec(url);
       if (m) {

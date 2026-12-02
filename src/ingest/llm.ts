@@ -127,8 +127,10 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
       confidence: n && a.item_name ? "high" : n ? "medium" : "low",
     });
   }
-  // Numbers the rules found but Claude didn't mention are still real.
-  out.push(...byNumber.values());
+  // Numbers the rules found but Claude didn't mention are still real, except weak guesses (a bare
+  // number with no tracking label or carrier link) when Claude already named the email's real one.
+  const claudeNamedOne = out.some((s) => s.trackingNumber);
+  out.push(...[...byNumber.values()].filter((s) => !(claudeNamedOne && s.confidence === "low")));
 
   // Drop a number-less placeholder when real numbers exist.
   const withNumbers = out.filter((s) => s.trackingNumber);
