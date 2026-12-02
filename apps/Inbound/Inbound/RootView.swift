@@ -92,20 +92,31 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Server", text: $server, prompt: Text(AppModel.defaultServer))
-                    .textContentType(.URL)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                SecureField("Password", text: $password, prompt: Text(model.hasPassword ? "Saved in Keychain" : "Password"))
-                    .onSubmit(connect)
+                FieldRow("Server") {
+                    TextField("Server", text: $server, prompt: Text(AppModel.defaultServer))
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                }
+                FieldRow("Password") {
+                    SecureField("Password", text: $password, prompt: Text(model.hasPassword ? "Saved, type to change" : "Required"))
+                        .textContentType(.password)
+                        .onSubmit(connect)
+                }
+            } header: {
+                Text("Inbound server")
             } footer: {
                 if let error {
                     Text(error).foregroundStyle(.red)
                 } else if saved {
                     Text("Connected.").foregroundStyle(.secondary)
+                } else {
+                    Text(model.hasPassword
+                         ? "Connected to your Inbound server. The password is kept in the Keychain on this device. To change it, type the new one and choose Save and reconnect."
+                         : "The web address of your Inbound server and the password set on it (the same one the web page asks for).")
                 }
             }
             Section {
@@ -253,5 +264,27 @@ struct KeyRow: View {
                 .foregroundStyle(set ? .green : .secondary)
         }
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+}
+
+/// A form row with its label always visible: on iPhone a bare text field shows only its
+/// placeholder, which disappears once there's a value. The Mac's grouped form labels fields itself.
+struct FieldRow<Content: View>: View {
+    let label: String
+    @ViewBuilder var content: Content
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        #if os(iOS)
+        HStack(spacing: 12) {
+            Text(label).frame(width: 84, alignment: .leading)
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
