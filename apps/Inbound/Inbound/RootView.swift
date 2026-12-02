@@ -190,7 +190,8 @@ struct SettingsView: View {
                         #endif
                 }
                 FieldRow("Password") {
-                    SecureField("Password", text: $password, prompt: Text(model.hasPassword ? "Saved" : "Required"))
+                    // "Saved" only once that password has worked; a leftover that never connected isn't worth mentioning.
+                    SecureField("Password", text: $password, prompt: Text(model.hasPassword && !model.cantReach ? "Saved" : "Password"))
                         .textContentType(.password)
                         .onSubmit(connect)
                 }
@@ -332,16 +333,14 @@ struct SettingsView: View {
         !password.isEmpty || (model.hasPassword && server.trimmingCharacters(in: .whitespaces) != model.serverURL)
     }
 
-    /// One account action under the fields: Sign in when signed out, Save and reconnect while
-    /// editing, Sign out otherwise.
+    /// One account action under the fields: Save and connect until connected or while editing,
+    /// Sign out otherwise.
     @ViewBuilder
     private var accountButton: some View {
         if busy {
-            HStack { Text(model.hasPassword ? "Reconnecting…" : "Signing in…").foregroundStyle(.secondary); Spacer(); ProgressView().controlSize(.small) }
-        } else if !model.hasPassword {
-            Button("Sign in", action: connect).disabled(password.isEmpty)
-        } else if editing {
-            Button("Save and reconnect", action: connect).disabled(password.isEmpty)
+            HStack { Text("Connecting…").foregroundStyle(.secondary); Spacer(); ProgressView().controlSize(.small) }
+        } else if !model.hasPassword || editing || model.cantReach {
+            Button("Save and connect", action: connect).disabled(password.isEmpty)
         } else {
             Button("Sign out", role: .destructive) { model.signOut() }
         }
