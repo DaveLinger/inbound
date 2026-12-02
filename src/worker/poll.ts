@@ -59,7 +59,13 @@ async function viaSeventeen(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
-    const retry = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE ? 24 * HOUR : 2 * HOUR;
+    const stuck = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE;
+    // 17TRACK can't take it (out of credits, or the carrier won't let it): the apps read the carrier's site.
+    if (stuck && WEB_CARRIERS.includes(s.carrier)) {
+      await handToApps(db, s.id);
+      return { ...base, ok: false, error: "checked by the Inbound app" };
+    }
+    const retry = stuck ? 24 * HOUR : 2 * HOUR;
     await recordPollError(db, s.id, `${why}; ${msg}`, at(retry));
     return { ...base, ok: false, error: msg };
   }
@@ -78,16 +84,17 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     return { id: s.id, title: s.title, ok: false, error: "no carrier or tracking number" };
   }
   const t = s as Shipment & { carrier: CarrierId; tracking_number: string };
-  const toApps = WEB_CARRIERS.includes(s.carrier as CarrierId);
-  // Read from the carrier's website by the apps: the API can't see it.
-  if (toApps && s.aggregator === "web") {
+  // Last resort, after the carrier's API and 17TRACK: the apps read the carrier's website.
+  const toApps = opts.allowFallback !== false && WEB_CARRIERS.includes(s.carrier as CarrierId);
+  const adapter = createAdapter(s.carrier, env);
+  // Already with the apps. Keys entered since then get a try; otherwise leave it to them.
+  if (s.aggregator === "web" && !adapter) {
     await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ?").bind(s.id).run();
     return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
   }
   const agg = opts.allowFallback === false ? undefined : seventeenTrackFrom(env);
   if (agg && s.aggregator === "17track") return viaSeventeen(db, agg, t, "registered");
 
-  const adapter = createAdapter(s.carrier, env);
   if (!adapter) {
     const error = `${s.carrier.toUpperCase()} API credentials not configured`;
     if (agg && worthFallback(s)) return viaSeventeen(db, agg, t, error);
@@ -107,6 +114,7 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
       return { id: s.id, title: s.title, ok: false, error: why, via: "carrier" };
     }
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
+    if (s.aggregator === "web") await setAggregator(db, s.id, null);
     return { id: s.id, title: s.title, ok: true, changed, status: r.status, via: "carrier" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

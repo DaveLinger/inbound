@@ -94,11 +94,11 @@ struct DebugList: View {
                     Button {
                         Task { await web.run(model) }
                     } label: {
-                        Label(web.progress ?? "Check USPS now", systemImage: "arrow.clockwise")
+                        Label(web.progress ?? "Check carrier websites now", systemImage: "arrow.clockwise")
                     }
                     .disabled(web.running)
                 } header: {
-                    Text("USPS website checks")
+                    Text("Carrier website checks")
                 }
                 Section("Recent emails") {
                     ForEach(model.emails) { e in

@@ -4,13 +4,15 @@ import WebKit
 import BackgroundTasks
 #endif
 
-/// Carrier tracking pages, read in a hidden browser for packages the carrier's API can't track
-/// (USPS only tracks your own labels for free). The page script only collects the page's raw
-/// strings; the server reads them, so a wording change on usps.com is fixed without an app update.
+/// Carrier tracking pages, read in a hidden browser for packages neither the carrier's API nor
+/// 17TRACK can track (USPS only tracks your own labels for free; UPS refuses personal accounts).
+/// The page script only collects the page's raw strings; the server reads them, so a wording
+/// change on a carrier's site is fixed without an app update.
 ///
-/// Order of preference: the carrier's API (server), then the Mac app (it can check whenever it's
-/// running), then the iPhone (when it's open, or when iOS gives it a moment in the background).
-/// The server hands out a package only when it's due, so devices don't double up.
+/// Order of preference: the carrier's API, then 17TRACK (both on the server), then the Mac app
+/// (it can check whenever it's running), then the iPhone (when it's open, or when iOS gives it a
+/// moment in the background). The server hands out a package only when it's due, so devices
+/// don't double up.
 struct WebQueue: Decodable {
     struct Item: Decodable, Identifiable {
         var id: String
@@ -180,9 +182,10 @@ final class CarrierWebReader: NSObject, WKNavigationDelegate {
         return "\(v.majorVersion).\(v.minorVersion)"
     }
 
-    /// Loads `url` and returns what the page script found, as JSON for the server. USPS first
-    /// shows a short check page that reloads itself, so it re-reads for a few seconds until the
-    /// scan rows appear (or a robot check or "not found" page is clearly what's there).
+    /// Loads `url` and returns what the page script found, as JSON for the server. These pages
+    /// draw themselves with script (USPS also shows a short check page first), so it re-reads for
+    /// up to about 16 seconds until the scan rows appear, or a robot check or "not found" page is
+    /// clearly what's there.
     func read(_ url: URL) async throws -> Data {
         webView.stopLoading()
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -190,7 +193,7 @@ final class CarrierWebReader: NSObject, WKNavigationDelegate {
             webView.load(URLRequest(url: url, timeoutInterval: 30))
         }
         var last: String?
-        for attempt in 0..<12 {
+        for attempt in 0..<20 {
             try await Task.sleep(for: .milliseconds(attempt == 0 ? 1200 : 800))
             guard let json = try? await webView.evaluateJavaScript(Self.script) as? String else { continue }
             last = json
@@ -215,21 +218,54 @@ final class CarrierWebReader: NSObject, WKNavigationDelegate {
         loaded = nil
     }
 
-    /// Raw strings only. `ready` means there's something worth sending: scan rows, or a page
-    /// that clearly isn't going to have any.
+    /// Raw strings only, per carrier. `ready` means there's something worth sending: scan rows, or
+    /// a page that clearly isn't going to have any. UPS and FedEx keep the history behind a
+    /// "details" button, so the first pass presses it and reports not ready. The page's full text
+    /// goes along only when no rows were found (to tell a robot check from "not found"), so a
+    /// signed-in page's name and address never leave the device.
     static let script = #"""
     (() => {
       const t = (el) => (el && el.innerText ? el.innerText.replace(/\s+/g, ' ').trim() : '') || null;
-      const steps = [...document.querySelectorAll('.tb-step')]
-        .filter((s) => !s.classList.contains('toggle-history-container'))
-        .map((s) => ({ status: t(s.querySelector('.tb-status')), detail: t(s.querySelector('.tb-status-detail')), location: t(s.querySelector('.tb-location')), date: t(s.querySelector('.tb-date')) }));
-      const text = (document.body ? document.body.innerText : '').slice(0, 5000);
-      const done = /status not available|not yet in system|access denied|request unsuccessful|captcha/i.test(text);
+      const host = location.hostname;
+      const body = (document.body ? document.body.innerText : '');
+      const done = /status not available|not yet in system|could not locate|unable to retrieve|not found|access denied|request unsuccessful|captcha/i.test(body);
+      let steps = [], eta = null, headline = null, summary = null, pressed = false;
+      if (/ups\.com$/.test(host)) {
+        const more = document.getElementById('showDetailButton');
+        if (more && !document.getElementById('shipProg_act_Date0')) { more.click(); pressed = true; }
+        for (let i = 0; i < 200; i++) {
+          const g = (k) => t(document.getElementById('shipProg_act_' + k + i));
+          if (!document.getElementById('shipProg_act_Date' + i)) break;
+          steps.push({ date: [g('Date'), g('Time')].filter(Boolean).join(' '), status: g('Milestone'), detail: g('ActivityScan'), location: g('Location') });
+        }
+        headline = t(document.getElementById('stApp_nameKey'));
+        const est = document.getElementById('estimatedDeliverySection') || (document.getElementById('st_App_EstDelLabel') || {}).parentElement;
+        eta = t(est);
+      } else if (/fedex\.com$/.test(host)) {
+        const rows = document.querySelectorAll('tr.travel-history-table__row');
+        const more = [...document.querySelectorAll('button, a')].find((e) => /view more details/i.test(e.innerText || ''));
+        if (!rows.length && more) { more.click(); pressed = true; }
+        rows.forEach((tr) => {
+          const day = t(tr.querySelector('.travel-history-table__scan-event-date')) || '';
+          tr.querySelectorAll('.travel-history__scan-event').forEach((ev) => {
+            const lines = (ev.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean);
+            steps.push({ date: day + ' ' + (lines[0] || ''), detail: lines[1] || null, location: lines[2] || null });
+          });
+        });
+        const m = body.match(/Shipment overview[\s\S]{0,600}/);
+        eta = m ? m[0].replace(/\s+/g, ' ') : null;
+      } else {
+        steps = [...document.querySelectorAll('.tb-step')]
+          .filter((s) => !s.classList.contains('toggle-history-container'))
+          .map((s) => ({ status: t(s.querySelector('.tb-status')), detail: t(s.querySelector('.tb-status-detail')), location: t(s.querySelector('.tb-location')), date: t(s.querySelector('.tb-date')) }));
+        eta = t(document.querySelector('.eta_wrap')) || t(document.querySelector('.expected_delivery'));
+        summary = t(document.querySelector('.statusSummaryText'));
+      }
+      const found = steps.some((s) => s.date);
       return JSON.stringify({
-        url: location.href, title: document.title, steps,
-        eta: t(document.querySelector('.eta_wrap')) || t(document.querySelector('.expected_delivery')),
-        summary: t(document.querySelector('.statusSummaryText')),
-        text, ready: steps.some((s) => s.date) || done,
+        url: location.origin + location.pathname, title: document.title, steps, eta, headline, summary,
+        text: found ? null : body.slice(0, 3000),
+        ready: !pressed && (found || done),
       });
     })()
     """#

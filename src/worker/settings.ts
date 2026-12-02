@@ -210,6 +210,8 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
 
   if (!writes.length) return;
   const db = env.DB;
+  // New carrier keys: packages the apps were reading from that carrier's site go back to the API.
+  const carriers = (["fedex", "ups", "usps"] as const).filter((c) => c in b && b[c] !== null);
   const ts = new Date().toISOString();
   const stmts = await Promise.all(
     writes.map(async (w) =>
@@ -220,6 +222,13 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
             .bind(w.name, isSecret(w.name) ? await encrypt(env, w.value) : w.value, ts),
     ),
   );
+  for (const c of carriers) {
+    stmts.push(
+      db
+        .prepare("UPDATE shipments SET aggregator = NULL, next_poll_at = ? WHERE carrier = ? AND aggregator = 'web' AND archived_at IS NULL AND status != 'delivered'")
+        .bind(ts, c),
+    );
+  }
   await db.batch(stmts);
 }
 
