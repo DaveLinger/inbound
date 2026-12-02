@@ -252,3 +252,28 @@ test("Pirate Ship: a BCC copy of my own tracking email is outbound to the recipi
   const s = r.shipments[0]!;
   assert.deepEqual([s.direction, s.merchant, s.title, s.trackingNumber], ["outbound", "Pat", "Package to Pat", "9200969970001793158719"]);
 });
+
+test("Informed Delivery digest: per-section status and ETA, never the digest date", () => {
+  const pkg = (from: string, n: string, extra = "") => `<tr><td>FROM: ${from}</td></tr><tr><td>${n}</td></tr><tr><td>${n}</td></tr>${extra}`;
+  const html = `<div>COMING TO YOU SOON</div><div>Wednesday 2 December 2026</div>
+    <div>MAIL</div><div>Expected Today</div><div>2 item(s)</div><div>FROM: Sam's Club</div>
+    <div>PACKAGES</div><div>Expected Today</div><div>0 item(s)</div><div>No packages are available to display.</div>
+    <div>Expected 1-2 Days</div><div>1 item(s)</div>${pkg("", "9235322791205295525152", "<tr><td>Estimated Delivery on: Friday, Dec 04</td></tr>")}
+    <div>Awaiting From Sender</div><div>2 item(s)</div>${pkg("TT WAREHOUSE 257", "9200969970001793158719")}${pkg("STAMPS . COM", "9400046709404526352321")}
+    <div>Outbound</div><div>0 item(s)</div><div>Informed Delivery ® at Your Fingertips!</div>`;
+  const r = parseEmail(email({
+    fromAddress: "USPSInformeddelivery@email.informeddelivery.usps.com",
+    fromName: "USPS Informed Delivery",
+    subject: "Your Daily Digest for Wed, 12/2 is ready to view",
+    text: "Informed Delivery(TM)\n\nToday's Deliveries: 12/02/2026\n\nYou can view your mailpieces online.",
+    html,
+    receivedAt: new Date("2026-12-02T12:56:58Z"),
+  }));
+  assert.equal(r.parser, "usps-informed-delivery");
+  assert.equal(r.final, true);
+  assert.deepEqual(r.shipments.map((s) => [s.trackingNumber, s.status, s.etaDate, s.merchant]), [
+    ["9235322791205295525152", "in_transit", "2026-12-04", undefined],
+    ["9200969970001793158719", "label_created", undefined, "TT WAREHOUSE 257"],
+    ["9400046709404526352321", "label_created", undefined, undefined],
+  ]);
+});

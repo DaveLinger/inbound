@@ -388,6 +388,63 @@ function recipientIsSomeoneElse(body: string, ownerName?: string): boolean {
   return !!m && m[1]!.toLowerCase() !== first;
 }
 
+/**
+ * USPS Informed Delivery's Daily Digest. Packages sit under section headings ("Expected Today",
+ * "Expected 1-2 Days" with an "Estimated Delivery on" date, "Awaiting From Sender", "Outbound"),
+ * and the digest's own date is not an ETA. Read section by section; Claude isn't needed.
+ */
+function informedDelivery(email: InboundEmail, body: string): ParseResult | undefined {
+  if (!/informeddelivery\.usps\.com$/i.test(email.fromAddress)) return undefined;
+  const text = email.html ? htmlToText(email.html) : body;
+  // "Today's Deliveries: 12/02/2026" in the text part; the receive date otherwise.
+  const dm = /Today's Deliveries:\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i.exec(`${body}\n${text}`);
+  const ref = dm ? new Date(Date.UTC(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2]), 12)) : email.receivedAt;
+  const today = dm ? `${dm[3]}-${dm[1]!.padStart(2, "0")}-${dm[2]!.padStart(2, "0")}` : ymd(ref);
+
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const start = lines.findIndex((l) => /^PACKAGES$/i.test(l));
+  if (start < 0) {
+    // A layout we don't know: keep the numbers, claim no dates or statuses.
+    const shipments = findTrackingNumbers(`${body}\n${text}`, email.html ?? "")
+      .filter((c) => c.carrier === "usps")
+      .map((c): ParsedShipment => ({ trackingNumber: c.number, carrier: "usps", direction: "inbound", confidence: "medium" }));
+    return { kind: "carrier_notice", parser: "usps-informed-delivery", shipments, final: true };
+  }
+
+  type Section = "today" | "soon" | "awaiting" | "outbound" | undefined;
+  let section: Section;
+  let from: string | undefined;
+  const byNumber = new Map<string, ParsedShipment>();
+  let last: ParsedShipment | undefined;
+  for (const line of lines.slice(start + 1)) {
+    if (/^Expected Today$/i.test(line)) section = "today";
+    else if (/^Expected \d/i.test(line)) section = "soon";
+    else if (/^Awaiting From Sender$/i.test(line)) section = "awaiting";
+    else if (/^Outbound$/i.test(line)) section = "outbound";
+    else if (/^Informed Delivery/i.test(line)) break;
+    else if (/^FROM:/i.test(line)) from = line.replace(/^FROM:\s*/i, "").replace(/\s+\.\s+/g, ".").trim() || undefined;
+    else if (/^Estimated Delivery on:/i.test(line) && last) last.etaDate = parseLooseDate(line.replace(/^[^:]+:\s*/, ""), ref) ?? last.etaDate;
+    else if (/^\d{20,34}$/.test(line) && section) {
+      if (byNumber.has(line)) continue;
+      const sender = from && !LABEL_SERVICE.test(from) ? from : undefined;
+      last = {
+        trackingNumber: line,
+        carrier: "usps",
+        title: sender,
+        merchant: sender,
+        direction: section === "outbound" ? "outbound" : "inbound",
+        status: section === "awaiting" ? "label_created" : "in_transit",
+        statusText: section === "awaiting" ? "Awaiting from sender" : undefined,
+        etaDate: section === "today" ? today : undefined,
+        confidence: "high",
+      };
+      byNumber.set(line, last);
+      from = undefined;
+    }
+  }
+  return { kind: "carrier_notice", parser: "usps-informed-delivery", shipments: [...byNumber.values()], final: true };
+}
+
 export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseResult {
   const body = bodyText(email);
   const from = email.fromAddress.toLowerCase();
@@ -402,6 +459,8 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
 
   const pirate = pirateShipReceipt(email, body) ?? pirateShipNotice(email, body, opts);
   if (pirate) return pirate;
+  const digest = informedDelivery(email, body);
+  if (digest) return digest;
 
   // Some senders (USPS Informed Delivery) keep tracking numbers only in the HTML part.
   const htmlText = email.html ? htmlToText(email.html) : "";

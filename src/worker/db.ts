@@ -444,8 +444,11 @@ export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment
 }
 
 /** Adds an email-sourced status update to an existing shipment. */
-export async function applyEmailUpdate(db: D1Database, s: Shipment, p: ParsedShipment, emailId: string) {
+export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: ParsedShipment, emailId: string) {
   const ts = now();
+  // Never move a package back: "label created" only fills in when nothing better is known.
+  const behind = parsed.status === "label_created" && s.status !== "unknown" && s.status !== "label_created";
+  const p = behind ? { ...parsed, status: undefined, statusText: undefined } : parsed;
   const stmts = [
     db
       .prepare(
