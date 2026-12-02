@@ -64,6 +64,18 @@ function statusOf(subOrMain: string | undefined): ShipmentStatus {
   return STATUS[subOrMain.split("_")[0]!] ?? "unknown";
 }
 
+/** 17TRACK files UPS's "Loaded on Delivery Vehicle" under InTransit; it means out for delivery. */
+const OUT_FOR_DELIVERY = /out for delivery|loaded on delivery vehicle/i;
+
+/**
+ * UPS scans often arrive twice: plain ("Arrived at Facility") and with UPS's stage label in
+ * front ("On the Way, Arrived at Facility"). Keeps the plain one.
+ */
+function dropStageCopies(events: TrackingEvent[]): TrackingEvent[] {
+  return events.filter((e) => !events.some((o) =>
+    o !== e && o.timestamp === e.timestamp && o.location === e.location && o.description.length < e.description.length && e.description.endsWith(`, ${o.description}`)));
+}
+
 interface SeventeenEvent {
   time_iso?: string | null;
   time_utc?: string | null;
@@ -90,7 +102,7 @@ export function mapTrackInfo(carrier: CarrierId, number: string, item: any): Tra
       seen.add(key);
       events.push({
         timestamp,
-        status: statusOf(e.sub_status ?? undefined),
+        status: OUT_FOR_DELIVERY.test(description) ? "out_for_delivery" : statusOf(e.sub_status ?? undefined),
         description,
         location: e.location?.trim() || undefined,
         carrierCode: e.sub_status ?? undefined,
@@ -98,20 +110,22 @@ export function mapTrackInfo(carrier: CarrierId, number: string, item: any): Tra
     }
   }
   // Newest first, like the direct adapters.
-  events.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  const kept = dropStageCopies(events).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
 
-  const status = STATUS[main] ?? "unknown";
+  let status = STATUS[main] ?? "unknown";
+  const loaded = status === "in_transit" && kept[0]?.status === "out_for_delivery";
+  if (loaded) status = "out_for_delivery";
   const latest: SeventeenEvent | null = info.latest_event ?? null;
   const eta: string | undefined = info.time_metrics?.estimated_delivery_date?.from ?? undefined;
   return {
     carrier,
     trackingNumber: number,
     status,
-    statusText: info.latest_status?.sub_status_descr || STATUS_TEXT[main] || main,
+    statusText: loaded ? "Out for delivery" : info.latest_status?.sub_status_descr || STATUS_TEXT[main] || main,
     etaDate: status === "delivered" || !eta ? undefined : eta.slice(0, 10),
-    deliveredAt: status === "delivered" ? (latest?.time_iso ?? events[0]?.timestamp) : undefined,
-    lastLocation: latest?.location?.trim() || events[0]?.location,
-    events,
+    deliveredAt: status === "delivered" ? (latest?.time_iso ?? kept[0]?.timestamp) : undefined,
+    lastLocation: latest?.location?.trim() || kept[0]?.location,
+    events: kept,
     url: PUBLIC_URL[carrier](number),
     raw: item,
   };

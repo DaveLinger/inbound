@@ -389,6 +389,11 @@ export async function applyTracking(
         ts,
         s.id,
       ),
+    // A lookup returns the whole scan history, so it replaces the scans saved last time
+    // (fixes old copies and re-read statuses). Scans taken from emails stay.
+    ...(r.events.some((e) => e.timestamp)
+      ? [db.prepare("DELETE FROM events WHERE shipment_id = ? AND source = 'carrier'").bind(s.id)]
+      : []),
     ...r.events
       .filter((e) => e.timestamp)
       .map((e) =>

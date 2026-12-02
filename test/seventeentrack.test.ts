@@ -47,6 +47,19 @@ test("NotFound means no data yet; Delivered sets deliveredAt and drops the ETA",
   assert.equal(r.deliveredAt, "2026-12-01T09:12:00-05:00");
 });
 
+test("UPS stage-label copies are dropped; Loaded on Delivery Vehicle is out for delivery", () => {
+  const ofd = structuredClone(item);
+  ofd.track_info.tracking.providers[0]!.events.push(
+    { time_iso: "2026-12-01T09:12:00-05:00", description: "On the Way, Arrived at Facility", location: "Columbus, OH, US", sub_status: "InTransit_Arrival" },
+    { time_iso: "2026-12-02T02:09:40-05:00", description: "On the Way, Loaded on Delivery Vehicle", location: "Fairmont, WV, US", sub_status: "InTransit_Other" },
+  );
+  const r = mapTrackInfo("ups", "1ZCF88J90351794276", ofd)!;
+  assert.deepEqual(r.events.map((e) => e.description), ["On the Way, Loaded on Delivery Vehicle", "Arrived at Facility", "Shipper created a label"]);
+  assert.equal(r.events[0]!.status, "out_for_delivery");
+  assert.equal(r.status, "out_for_delivery");
+  assert.equal(r.statusText, "Out for delivery");
+});
+
 function fakeFetch(responses: Record<string, unknown>, calls: Array<{ path: string; body: any; token: string | null }>): typeof fetch {
   return (async (url: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(url)).pathname.replace("/track/v2.4", "");
