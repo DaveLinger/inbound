@@ -11,8 +11,8 @@ struct Tint {
     static let out = Tint(fg: Color(light: 0x2f7d4f, dark: 0x7fd3a0), bg: Color(light: 0xe5f4ea, dark: 0x16301f))
     static let other = Tint(fg: Color(light: 0x4a4842, dark: 0xc9c5bd), bg: Color(light: 0xefede8, dark: 0x262422))
 
-    /// With carrier colors off: every row on the same warm surface.
-    static let neutral = Tint(fg: Color(light: 0x2a2722, dark: 0xf4f0e9), bg: Color(light: 0xf7f4ee, dark: 0x242320))
+    /// With carrier colors off: every row on the same kraft-paper surface, from the brand's box colors.
+    static let neutral = Tint(fg: Color(light: 0x5a3f1f, dark: 0xe5be80), bg: Color(light: 0xf3e6cf, dark: 0x2e2619))
 
     /// The setting's key; on unless turned off.
     static let carrierColorsKey = "carrierColors"

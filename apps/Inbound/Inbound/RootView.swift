@@ -98,10 +98,11 @@ struct MacRoot: View {
     @State private var packageSelection: String?
     @State private var archiveSelection: String?
     @State private var emailSelection: String?
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: Binding<Pane?>(get: { section }, set: { if let p = $0 { section = p } })) {
                 Label("Packages", systemImage: "shippingbox").tag(Pane.packages)
                 Label("Archive", systemImage: "archivebox").tag(Pane.archive)
@@ -110,6 +111,8 @@ struct MacRoot: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+            // The system's round sidebar button, swapped for a square one like the others.
+            .toolbar(removing: .sidebarToggle)
             .safeAreaInset(edge: .top, spacing: 0) {
                 Wordmark(size: 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,6 +130,16 @@ struct MacRoot: View {
             case .packages: SelectedPackage(id: packageSelection, emptySymbol: "shippingbox")
             case .archive: SelectedPackage(id: archiveSelection, emptySymbol: "archivebox")
             case .debug: SelectedEmail(id: emailSelection)
+            }
+        }
+        .toolbar {
+            SquareToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation { columns = columns == .all ? .doubleColumn : .all }
+                } label: {
+                    Label(columns == .all ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left")
+                }
+                .keyboardShortcut("s", modifiers: [.command, .control])
             }
         }
         .onChange(of: developerMode) { if !developerMode && section == .debug { section = .packages } }
