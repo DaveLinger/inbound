@@ -130,43 +130,70 @@ struct PackageDetail: View {
         .background(tint.bg, in: RoundedRectangle(cornerRadius: 14))
     }
 
+    /// One line per fact: labels in a column on the left, values lined up after them. Extra detail
+    /// (where a date came from, who sent an email) rides on the same line and drops off first when
+    /// there isn't room, so every row stays one line.
     private func facts(_ s: Shipment) -> some View {
         Card {
-            if let eta = s.etaDate, let day = Fmt.day(eta) {
-                LabeledContent("Expected") {
-                    VStack(alignment: .trailing) {
-                        Text(day.formatted(.dateTime.weekday(.wide).month(.wide).day()) + (s.etaWindow.map { " · " + Fmt.window($0) } ?? ""))
-                        if let src = etaSourceText(s) { Text(src).font(.caption).foregroundStyle(.secondary) }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 11) {
+                if let eta = s.etaDate, let day = Fmt.day(eta) {
+                    let date = day.formatted(.dateTime.weekday(.wide).month(.wide).day()) + (s.etaWindow.map { " · " + Fmt.window($0) } ?? "")
+                    fact("Expected") {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { Text(date); if let src = etaSourceText(s) { Text("· " + src).foregroundStyle(.secondary) } }
+                            Text(date)
+                        }
+                    }
+                }
+                if let d = Fmt.instant(s.deliveredAt) {
+                    fact("Delivered") { Text(d.formatted(date: .complete, time: .shortened)) }
+                }
+                if let n = s.trackingNumber {
+                    fact("Tracking") {
+                        HStack(spacing: 8) {
+                            Text(n).monospaced().textSelection(.enabled).truncationMode(.middle)
+                            CopyButton(text: n, help: "Copy tracking number")
+                        }
+                    }
+                }
+                if let url = Carrier.trackURL(s) {
+                    fact("Tracking page") {
+                        Link(destination: url) {
+                            Label(url.host()?.replacingOccurrences(of: "www.", with: "") ?? "Open", systemImage: "arrow.up.right")
+                                .labelStyle(TrailingIcon())
+                        }
+                    }
+                }
+                if let o = s.orderNumber { fact("Order") { Text(o).textSelection(.enabled) } }
+                if let m = s.merchant { fact(s.isOutbound ? "Recipient" : "From") { Text(m) } }
+                if let e = detail?.sourceEmail {
+                    let subject = e.subject ?? "Email"
+                    let sender = e.fromHeader.map(senderName).flatMap { $0 == s.merchant ? nil : $0 }
+                    let when = Fmt.instant(e.receivedAt).map(Fmt.friendlyDay)
+                    fact("Source") {
+                        ViewThatFits(in: .horizontal) {
+                            line(subject, [sender, when])
+                            line(subject, [when])
+                            Text(subject).truncationMode(.tail)
+                        }
+                        .help([subject, sender, when].compactMap { $0 }.joined(separator: " · "))
                     }
                 }
             }
-            if let d = Fmt.instant(s.deliveredAt) {
-                LabeledContent("Delivered", value: d.formatted(date: .abbreviated, time: .shortened))
-            }
-            if let n = s.trackingNumber {
-                LabeledContent(Carrier.label(s) ?? "Tracking number") {
-                    HStack(spacing: 8) {
-                        Text(n).monospaced().textSelection(.enabled)
-                        CopyButton(text: n, help: "Copy tracking number")
-                    }
-                }
-            }
-            if let url = Carrier.trackURL(s) {
-                LabeledContent("Tracking page") {
-                    Link(url.host()?.replacingOccurrences(of: "www.", with: "") ?? "Open", destination: url)
-                }
-            }
-            if let o = s.orderNumber { LabeledContent("Order", value: o) }
-            if let m = s.merchant { LabeledContent(s.isOutbound ? "Recipient" : "From", value: m) }
-            if let e = detail?.sourceEmail {
-                LabeledContent("Source") {
-                    VStack(alignment: .trailing) {
-                        Text(e.subject ?? "Email").lineLimit(2).multilineTextAlignment(.trailing)
-                        Text([e.fromHeader.map(senderName), Fmt.instant(e.receivedAt).map(Fmt.friendlyDay)].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
+        }
+    }
+
+    private func fact<V: View>(_ label: String, @ViewBuilder value: () -> V) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+            value().lineLimit(1).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+        }
+    }
+
+    private func line(_ main: String, _ extra: [String?]) -> some View {
+        HStack(spacing: 6) {
+            Text(main)
+            ForEach(extra.compactMap { $0 }, id: \.self) { Text("· " + $0).foregroundStyle(.secondary) }
         }
     }
 
@@ -242,5 +269,12 @@ struct Card<Content: View>: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// A label with its icon after the text, like "ups.com ↗".
+private struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) { configuration.title; configuration.icon.imageScale(.small) }
     }
 }
