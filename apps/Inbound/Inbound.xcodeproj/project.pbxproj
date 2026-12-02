@@ -13,6 +13,7 @@
 		317A3AEF8BC580139205B802 /* InboundApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6C3504E65B0D04A237E6E0B /* InboundApp.swift */; };
 		357D198F11E84B8B7BB8E46B /* OpenAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C84E51CF0CC91C0F67FAAA3 /* OpenAtLogin.swift */; };
 		399DEFA08BD00D63C9C7CDC2 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DD53CDA2FC79C0E11D7830 /* Keychain.swift */; };
+		3C36CE9A773C49FBE223C552 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 144975517F1B9BA0B2F45DFB /* Brand.swift */; };
 		41448F4CFF69C39C584093F5 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DA66D4FFC927CE9887BF5A /* Push.swift */; };
 		43187E7287FBA9686E387F37 /* EditForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E844652763CDDB1AEE53CBE /* EditForms.swift */; };
 		4EC5C3E0FDDE7398047ABF1E /* CarrierWeb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5584A05DE6731A8F1DA808D9 /* CarrierWeb.swift */; };
@@ -47,6 +48,7 @@
 		06DD5840B670769EDE208CF3 /* InboundTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = InboundTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C77B180FB133DBA10F62D01 /* PackageDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageDetail.swift; sourceTree = "<group>"; };
 		1138280CDF7A406D215A08E4 /* Inbound.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Inbound.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		144975517F1B9BA0B2F45DFB /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		15472323D54A70608AD2BAC5 /* DebugScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugScreen.swift; sourceTree = "<group>"; };
 		19A4209890D6454F0E17EB6F /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		26DD53CDA2FC79C0E11D7830 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
@@ -81,6 +83,14 @@
 				A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */,
 			);
 			path = Amazon;
+			sourceTree = "<group>";
+		};
+		33DE8D08BEBD86C13F467273 /* Brand */ = {
+			isa = PBXGroup;
+			children = (
+				144975517F1B9BA0B2F45DFB /* Brand.swift */,
+			);
+			path = Brand;
 			sourceTree = "<group>";
 		};
 		AF28E8A68CA7D015158AC6D9 /* Web */ = {
@@ -132,6 +142,7 @@
 				855786A7DAC8848DAB1ADB81 /* ServerSettings.swift */,
 				91639CB379A3821CA8EE307E /* Theme.swift */,
 				32C87F08A543F5F1E873802C /* Amazon */,
+				33DE8D08BEBD86C13F467273 /* Brand */,
 				AF28E8A68CA7D015158AC6D9 /* Web */,
 			);
 			path = Inbound;
@@ -249,6 +260,7 @@
 				7E3A387C1D491C7E4D50380A /* AmazonParse.swift in Sources */,
 				87290797E9995AF0377DE150 /* AmazonWeb.swift in Sources */,
 				9566D53E039E6BF14EDB9929 /* AppModel.swift in Sources */,
+				3C36CE9A773C49FBE223C552 /* Brand.swift in Sources */,
 				4EC5C3E0FDDE7398047ABF1E /* CarrierWeb.swift in Sources */,
 				8E744F99672881D6D7F1039F /* DebugScreen.swift in Sources */,
 				43187E7287FBA9686E387F37 /* EditForms.swift in Sources */,

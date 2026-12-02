@@ -59,12 +59,12 @@ struct PackageDetail: View {
         .refreshable { await refresh(s) }
         .toolbar {
             if s.carrier != nil && s.trackingNumber != nil {
-                ToolbarItem {
+                SquareToolbarItem {
                     Button { Task { await refresh(s) } } label: { Label("Check Now", systemImage: "arrow.clockwise") }
                         .disabled(refreshing)
                 }
             }
-            ToolbarItem {
+            SquareToolbarItem {
                 Menu {
                     Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
                     if !s.isDelivered {
@@ -76,7 +76,7 @@ struct PackageDetail: View {
                     Divider()
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label("More", systemImage: "ellipsis")
                 }
             }
         }
@@ -109,7 +109,7 @@ struct PackageDetail: View {
                 Spacer()
                 if let e = s.clientError { Tag(text: e.replacingOccurrences(of: "_", with: " ")) }
             }
-            Text(s.title).font(.title2.bold()).textSelection(.enabled)
+            Text(s.title).heading(24).textSelection(.enabled)
             Text(Fmt.statusLine(s)).font(.title3)
             Text(Fmt.secondLine(s)).font(.subheadline).opacity(0.85)
             if let pct, !s.isDelivered {
@@ -227,7 +227,7 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title {
-                Text(title).font(.headline)
+                Text(title).heading(17)
             }
             content
         }

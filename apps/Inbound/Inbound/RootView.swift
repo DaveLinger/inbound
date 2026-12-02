@@ -110,6 +110,12 @@ struct MacRoot: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Wordmark(size: 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
         } content: {
             switch section {
             case .packages: PackagesList(selection: $packageSelection)
@@ -140,10 +146,7 @@ struct SignInView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Image(systemName: "shippingbox.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.tint)
-            Text("Inbound").font(.largeTitle.bold())
+            Wordmark(size: 34)
             if model.isConfigured, model.cantReach {
                 Label("Couldn't reach \(model.serverURL): \(model.lastError ?? "")", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)

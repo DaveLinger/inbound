@@ -59,7 +59,7 @@ struct PackagesList: View {
             .screenTitle(title)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .toolbar {
-                ToolbarItem {
+                SquareToolbarItem {
                     Menu {
                         Picker("Show", selection: $filter) {
                             Text("All").tag("all")
@@ -67,10 +67,10 @@ struct PackagesList: View {
                             Text("Outgoing").tag("outbound")
                         }
                     } label: {
-                        Label("Filter", systemImage: filter == "all" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        Label("Filter", systemImage: filter == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
+                SquareToolbarItem(placement: .primaryAction) {
                     Button { model.showingAdd = true } label: { Label("Add Package", systemImage: "plus") }
                 }
             }
