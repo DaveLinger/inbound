@@ -33,6 +33,9 @@ enum NotifyEvent: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Something went wrong, as opposed to a package's ordinary progress. Shown in their own section.
+    var isAlert: Bool { self == .problem || self == .amazon }
+
     /// Off by default: the noisier ones.
     var defaultOn: Bool { self != .shipped && self != .newPackage }
 }
@@ -125,7 +128,10 @@ struct NotificationSettingsForm: View {
                 }
             }
             Section("Notify me when") {
-                ForEach(NotifyEvent.allCases) { EventToggle(event: $0) }
+                ForEach(NotifyEvent.allCases.filter { !$0.isAlert }) { EventToggle(event: $0) }
+            }
+            Section("Alerts") {
+                ForEach(NotifyEvent.allCases.filter(\.isAlert)) { EventToggle(event: $0) }
             }
             Section {
                 Toggle(isOn: $outgoing) {
