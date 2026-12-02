@@ -50,12 +50,18 @@ The `npx wrangler` commands use the version pinned in this project, so a global 
 1. Cloudflare dashboard → **linger.dev → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add `track.linger.dev`, which adds its MX/SPF records.
 2. **Routing rules → Custom address:** a private address → action **Send to a Worker** → `inbound`.
 3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → a private address. Gmail sends a confirmation email, and Inbound's **Emails** tab shows the code and confirm link.
-4. Create a Gmail **filter** that forwards only shipping mail. A starting point:
+4. Create a Gmail **filter** that forwards only shipping mail: Gmail search bar → **Show search
+   options** → paste this into **Has the words** → **Create filter** → **Forward it to** the address
+   above. This is the exact filter Dave uses:
    ```
-   from:(ups.com OR fedex.com OR usps.com OR informeddelivery.usps.com OR shipment-tracking@amazon.com OR pirateship.com)
-   OR subject:("has shipped" OR "on its way" OR "tracking number" OR "out for delivery" OR "return label" OR "shipping confirmation")
+   {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
    ```
-   → **Forward it to** the address above.
+   - The braces mean "any of these": mail from a carrier, Amazon's shipping senders or Pirate Ship,
+     *or* any sender with one of those subjects (that's how store emails from Shopify, Etsy, TikTok
+     and others get in).
+   - `from:usps.com` also covers Informed Delivery's daily digest.
+   - Missing an email? Search Gmail for its subject, and add a `subject:"…"` phrase for it. Forwarding
+     too much is fine: Inbound ignores mail that has no tracking number or order.
 
 ## Testing an email without forwarding
 

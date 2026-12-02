@@ -157,8 +157,15 @@ npx wrangler secret put APP_PASSWORD     # then INGEST_ADDRESS, FORWARDER, OWNER
 npm run deploy
 ```
 
-The full walkthrough (secrets, Email Routing, the Gmail filter, 17TRACK, archiving, importing from
-Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
+Then point Gmail at it: **Settings → Forwarding** → add your Inbound address, and create a filter
+(**Has the words**) that forwards matching mail to it. This is the one Dave uses:
+
+```text
+{from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
+```
+
+The full walkthrough (secrets, Email Routing, the Gmail filter, 17TRACK, push notifications, archiving,
+importing from Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
 
 **Try things without deploying:**
 
