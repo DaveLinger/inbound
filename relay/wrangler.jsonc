@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The push relay: holds the APNs key so self-hosted Inbound servers can notify their apps.
+  // Deploy from the repo root: npx wrangler deploy -c relay/wrangler.jsonc
+  "name": "inbound-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-15",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [{ "pattern": "push.linger.dev", "custom_domain": true }],
+  "vars": {
+    "APNS_TEAM_ID": "639MP5DV3C",
+    "APNS_KEY_ID": "UNSD69S528",
+    "APNS_TOPIC": "dev.linger.inbound"
+  },
+  // At most 30 notifications a minute to any one device.
+  "ratelimits": [{ "name": "SEND_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }]
+  // Secrets (wrangler secret put -c relay/wrangler.jsonc):
+  //   APNS_KEY    contents of AuthKey_<KEY_ID>.p8
+  //   HANDLE_KEY  32 random bytes, base64 (openssl rand -base64 32). Changing it invalidates every handle.
+}

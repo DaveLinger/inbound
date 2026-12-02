@@ -12,7 +12,7 @@ everything you've sent, in one color-coded list.
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
 ![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
-![Tests](https://img.shields.io/badge/tests-28-brightgreen)
+![Tests](https://img.shields.io/badge/tests-51-brightgreen)
 ![Status](https://img.shields.io/badge/status-live%20(FedEx%20%2B%20email)-yellow)
 
 [Design principles](#design-principles) · [How it works](#how-it-works) · [What it understands](#what-it-understands) ·
@@ -80,6 +80,8 @@ flowchart LR
     UPS & FX & US & T --> DB
     C --> A["🗃️ Auto-archive<br/><small>3 days after delivery</small>"]
     DB --> UI["🖥️ Web app<br/><small>inbound.linger.dev</small>"]
+    DB -- "what changed" --> N["📡 Push relay<br/><small>push.linger.dev</small>"]
+    N --> APP["📱 iPhone + Mac apps"]
     D["📥 Deliveries export"] --> UI
 ```
 
@@ -90,6 +92,8 @@ flowchart LR
    Ship receipt (no number yet) is joined up with the tracking email that follows.
 4. **The cron** polls whatever is due, archives what was delivered more than three days ago, and the
    web app shows the result.
+5. **Anything that changed** (out for delivery, delivered, a problem, a new date) goes to the apps as a
+   push notification through the [relay](relay/README.md), filtered by each device's choices.
 
 ---
 
@@ -204,7 +208,7 @@ tests come from a real 1,609-package Deliveries export, and the 17TRACK tests ru
 | Progress fill, redesigned detail panel, in-place editing | ✅ Live |
 | Native Mac + iPhone apps | ✅ Built (`apps/Inbound`); iPhone and Mac builds ship through TestFlight (`apps/Inbound/scripts/testflight.sh`) |
 | Amazon order checks in the apps | 🧪 Built; waiting on a real signed-in Amazon order page to tune the reader |
-| Push notifications | 🔜 Next: the Apple Developer account is active, so APNs is unblocked |
+| Push notifications | ✅ Live through the relay (`relay/`): out for delivery, delivered, problems, date changes and more, chosen per device, combined when several change at once, with quiet hours |
 | MCP server ("what's arriving today?"), stats from the imported history | 🔜 Next up |
 
 The **[build plan](PLAN.md)** has the research, the reasoning behind each decision, and the roadmap.
@@ -232,8 +236,11 @@ inbound/
 │   │   ├── poll.ts        # carrier first, 17TRACK fallback, one-time lookups
 │   │   ├── cadence.ts     # how often to poll, by status and ETA
 │   │   ├── db.ts          # D1 queries
+│   │   ├── notify.ts · notify-core.ts  # what changed → push notifications via the relay
 │   │   └── ui.ts          # the web app (one page, no build step)
 │   └── cli/               # track · parse-email · peek-email
+├── relay/                 # push relay Worker (push.linger.dev): holds the APNs key
+├── apps/Inbound/          # native Mac + iPhone app (SwiftUI)
 ├── migrations/            # D1 schema
 ├── test/                  # node:test suites
 ├── docs/                  # deploy guide, carrier API setup

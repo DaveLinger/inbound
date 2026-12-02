@@ -38,6 +38,9 @@ final class AppModel {
         return APIClient(base: url, password: pw)
     }
 
+    /// For Push: the signed-in server.
+    func serverAPI() throws -> APIClient { try api() }
+
     private func api() throws -> APIClient {
         guard let c = client else { throw APIError(message: "Sign in to your Inbound server first") }
         return c

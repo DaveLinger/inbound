@@ -1,0 +1,175 @@
+// Push notifications: notices what changed since last time, then sends each device what it
+// asked for through the Inbound relay (which holds the APNs key).
+import type { Env } from "./env.ts";
+import {
+  compose,
+  detect,
+  detectAmazon,
+  inQuietHours,
+  parsePrefs,
+  wants,
+  type DevicePrefs,
+  type Message,
+  type NotifyEvent,
+  type Seen,
+  type ShipmentLike,
+} from "./notify-core.ts";
+
+export const DEFAULT_RELAY = "https://push.linger.dev";
+export const relayUrl = (env: Env) => (env.RELAY_URL || DEFAULT_RELAY).replace(/\/+$/, "");
+
+const now = () => new Date().toISOString();
+
+interface DeviceRow {
+  handle: string;
+  name: string | null;
+  prefs: string;
+}
+
+/**
+ * Compares every active package (and the Amazon session) with what was last notified, records
+ * the new state, and sends. Safe to run from several places at once: each change is claimed
+ * with a conditional update, so only one run sends it.
+ */
+export async function notifyChanges(env: Env): Promise<{ events: number; sent: number }> {
+  const db = env.DB;
+  const [{ results: ships }, { results: seen }, { results: clients }] = await Promise.all([
+    db.prepare(
+      `SELECT id, title, status, eta_date, eta_window, status_text, direction, merchant, created_via, archived_at
+       FROM shipments WHERE archived_at IS NULL`,
+    ).all<ShipmentLike>(),
+    db.prepare("SELECT key, status, eta_date FROM notify_state").all<Seen & { key: string }>(),
+    db.prepare("SELECT key, value FROM client_state").all<{ key: string; value: string }>(),
+  ]);
+  const prev = new Map(seen.map((r) => [r.key, r]));
+  const events: NotifyEvent[] = [];
+
+  for (const s of ships) {
+    const p = prev.get(s.id);
+    if (p && p.status === s.status && p.eta_date === s.eta_date) continue;
+    if (!(await claim(db, s.id, p, s.status, s.eta_date))) continue;
+    const e = detect(s, p);
+    if (e) events.push(e);
+  }
+  for (const c of clients) {
+    const key = `client:${c.key}`;
+    const p = prev.get(key);
+    if (p?.status === c.value) continue;
+    if (!(await claim(db, key, p, c.value, null))) continue;
+    if (c.key === "amazon") {
+      const e = detectAmazon(c.value, p?.status);
+      if (e) events.push(e);
+    }
+  }
+
+  const pendingCount = (await db.prepare("SELECT COUNT(*) AS n FROM pending_notifications").first<{ n: number }>())?.n ?? 0;
+  if (!events.length && !pendingCount) return { events: 0, sent: 0 };
+  const { results: devices } = await db.prepare("SELECT handle, name, prefs FROM devices").all<DeviceRow>();
+  let sent = 0;
+  for (const d of devices) {
+    const prefs = parsePrefs(JSON.parse(d.prefs));
+    if (!prefs) continue;
+    sent += await deliver(env, d.handle, prefs, events.filter((e) => wants(prefs, e)));
+  }
+  return { events: events.length, sent };
+}
+
+/** Records the new state; false if another run got there first. */
+async function claim(db: D1Database, key: string, p: Seen | undefined, status: string, eta: string | null): Promise<boolean> {
+  const res = p
+    ? await db
+        .prepare("UPDATE notify_state SET status = ?, eta_date = ? WHERE key = ? AND status IS ? AND eta_date IS ?")
+        .bind(status, eta, key, p.status, p.eta_date)
+        .run()
+    : await db.prepare("INSERT OR IGNORE INTO notify_state (key, status, eta_date) VALUES (?,?,?)").bind(key, status, eta).run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+/** A change you made yourself (marked delivered, added by hand): note it without notifying. */
+export async function markSeen(db: D1Database, id: string) {
+  await db
+    .prepare(
+      `INSERT INTO notify_state (key, status, eta_date) SELECT id, status, eta_date FROM shipments WHERE id = ?
+       ON CONFLICT (key) DO UPDATE SET status = excluded.status, eta_date = excluded.eta_date`,
+    )
+    .bind(id)
+    .run();
+}
+
+async function deliver(env: Env, handle: string, prefs: DevicePrefs, fresh: NotifyEvent[]): Promise<number> {
+  const db = env.DB;
+  if (inQuietHours(prefs)) {
+    // Problems still come through; everything else waits for the morning.
+    const held = fresh.filter((e) => e.kind !== "problem");
+    if (held.length) {
+      const ts = now();
+      await db.batch(
+        held.map((e) => db.prepare("INSERT INTO pending_notifications (handle, event, created_at) VALUES (?,?,?)").bind(handle, JSON.stringify(e), ts)),
+      );
+    }
+    return sendAll(env, handle, compose(fresh.filter((e) => e.kind === "problem"), prefs));
+  }
+  const { results: waiting } = await db
+    .prepare("DELETE FROM pending_notifications WHERE handle = ? RETURNING event")
+    .bind(handle)
+    .all<{ event: string }>();
+  const all = [...waiting.map((w) => JSON.parse(w.event) as NotifyEvent), ...fresh];
+  return sendAll(env, handle, compose(all, prefs));
+}
+
+async function sendAll(env: Env, handle: string, msgs: Message[]): Promise<number> {
+  let n = 0;
+  for (const m of msgs) {
+    const r = await sendOne(env, handle, m);
+    if (r === "gone") return n;
+    if (r === "ok") n++;
+  }
+  return n;
+}
+
+/** Sends one notification. A device the relay says is gone is forgotten. */
+export async function sendOne(env: Env, handle: string, m: Message): Promise<"ok" | "gone" | string> {
+  let error: string;
+  try {
+    const res = await fetch(`${relayUrl(env)}/v1/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ handle, ...m }),
+    });
+    if (res.ok) {
+      await env.DB.prepare("UPDATE devices SET last_error = NULL WHERE handle = ? AND last_error IS NOT NULL").bind(handle).run();
+      return "ok";
+    }
+    if (res.status === 410) {
+      await env.DB.prepare("DELETE FROM devices WHERE handle = ?").bind(handle).run();
+      return "gone";
+    }
+    error = (await res.json<{ error?: string }>().catch(() => ({}) as { error?: string })).error ?? `relay: HTTP ${res.status}`;
+  } catch (err) {
+    error = `relay: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  console.error("push failed", error);
+  await env.DB.prepare("UPDATE devices SET last_error = ? WHERE handle = ?").bind(error.slice(0, 300), handle).run();
+  return error;
+}
+
+export async function saveDevice(db: D1Database, handle: string, name: string | null, prefs: DevicePrefs) {
+  const ts = now();
+  await db
+    .prepare(
+      `INSERT INTO devices (handle, name, prefs, created_at, updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT (handle) DO UPDATE SET name = excluded.name, prefs = excluded.prefs, updated_at = excluded.updated_at`,
+    )
+    .bind(handle, name, JSON.stringify(prefs), ts, ts)
+    .run();
+}
+
+export async function removeDevice(db: D1Database, handle: string) {
+  await db.prepare("DELETE FROM devices WHERE handle = ?").bind(handle).run();
+}
+
+export async function deviceCount(db: D1Database): Promise<number> {
+  return (await db.prepare("SELECT COUNT(*) AS n FROM devices").first<{ n: number }>())?.n ?? 0;
+}
+
+export { parsePrefs };

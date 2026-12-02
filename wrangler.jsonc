@@ -28,4 +28,5 @@
   //   FORWARDER           Gmail address allowed to forward into it
   //   ANTHROPIC_API_KEY   optional; enables the Claude Haiku fallback parser
   //   FEDEX_CLIENT_ID / FEDEX_CLIENT_SECRET, UPS_*, USPS_*  carrier credentials
+  // Optional var: RELAY_URL  push relay (default https://push.linger.dev; see relay/README.md)
 }

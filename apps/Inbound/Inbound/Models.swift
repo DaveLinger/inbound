@@ -137,6 +137,12 @@ struct ServerStatus: Codable {
     var autoArchiveDays: Int
     var amazon: ClientState?
     var problems: [Problem]
+    struct PushInfo: Codable {
+        var relay: String
+        var devices: Int
+    }
+    /// Missing on servers from before push.
+    var push: PushInfo?
 }
 
 /// One row of `/api/emails`: what came in and what the parser made of it.

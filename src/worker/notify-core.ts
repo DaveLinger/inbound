@@ -1,0 +1,226 @@
+// What changed, who wants to hear about it, and what the notification says. Pure, so the
+// Node tests can import it; notify.ts does the database and relay parts.
+import type { ShipmentStatus } from "../carriers/types.ts";
+
+export type NotifyKind = "shipped" | "outForDelivery" | "delivered" | "problem" | "dateChanged" | "newPackage" | "amazon";
+export const NOTIFY_KINDS: NotifyKind[] = ["shipped", "outForDelivery", "delivered", "problem", "dateChanged", "newPackage", "amazon"];
+
+/** The app's choices, as it sends them. */
+export interface DevicePrefs {
+  events: NotifyKind[];
+  outgoing: boolean;
+  combine: boolean;
+  /** Minutes after midnight in `timeZone`; null when quiet hours are off. */
+  quiet: { start: number; end: number } | null;
+  timeZone: string;
+}
+
+export interface NotifyEvent {
+  kind: NotifyKind;
+  shipmentId?: string;
+  title: string;
+  outbound?: boolean;
+  statusText?: string | null;
+  eta?: string | null;
+  etaWindow?: string | null;
+  prevEta?: string | null;
+  merchant?: string | null;
+  /** For amazon: signed_out or challenge. */
+  detail?: string;
+}
+
+export interface Message {
+  title: string;
+  body: string;
+  threadId: string;
+  collapseId?: string;
+  data?: Record<string, string>;
+}
+
+/** The parts of a shipment the detector reads. */
+export interface ShipmentLike {
+  id: string;
+  title: string;
+  status: ShipmentStatus;
+  eta_date: string | null;
+  eta_window: string | null;
+  status_text: string | null;
+  direction: string;
+  merchant: string | null;
+  created_via: string;
+  archived_at: string | null;
+}
+
+export interface Seen {
+  status: string | null;
+  eta_date: string | null;
+}
+
+/**
+ * The notification a change deserves, if any. `prev` is undefined for a package Inbound
+ * hasn't notified about before.
+ */
+export function detect(s: ShipmentLike, prev: Seen | undefined): NotifyEvent | null {
+  if (s.archived_at) return null;
+  const base = {
+    shipmentId: s.id,
+    title: s.title,
+    outbound: s.direction === "outbound",
+    statusText: s.status_text,
+    eta: s.eta_date,
+    etaWindow: s.eta_window,
+    merchant: s.merchant,
+  };
+  // Only packages found in email are news; ones you add yourself aren't.
+  if (!prev) return s.created_via === "email" ? { kind: "newPackage", ...base } : null;
+  if (s.status !== prev.status) {
+    if (s.status === "out_for_delivery") return { kind: "outForDelivery", ...base };
+    if (s.status === "delivered") return { kind: "delivered", ...base };
+    if (s.status === "exception") return { kind: "problem", ...base };
+    if (s.status === "in_transit" && (prev.status === "label_created" || prev.status === "unknown")) return { kind: "shipped", ...base };
+  }
+  const moving = s.status !== "delivered" && s.status !== "out_for_delivery";
+  if (moving && prev.eta_date && s.eta_date && prev.eta_date !== s.eta_date) return { kind: "dateChanged", ...base, prevEta: prev.eta_date };
+  return null;
+}
+
+/** An Amazon session that just started needing you. */
+export function detectAmazon(value: string, prev: string | null | undefined): NotifyEvent | null {
+  if ((value === "signed_out" || value === "challenge") && value !== prev) return { kind: "amazon", title: "Amazon needs you", detail: value };
+  return null;
+}
+
+export function wants(p: DevicePrefs, e: NotifyEvent): boolean {
+  return p.events.includes(e.kind) && (!e.outbound || p.outgoing);
+}
+
+/** Minutes after midnight, now, in a time zone. */
+export function minutesNow(timeZone: string, now = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(now);
+  const n = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0);
+  return n("hour") * 60 + n("minute");
+}
+
+export function inQuietHours(p: DevicePrefs, now = new Date()): boolean {
+  if (!p.quiet || p.quiet.start === p.quiet.end) return false;
+  const m = minutesNow(safeZone(p.timeZone), now);
+  const { start, end } = p.quiet;
+  // 22:00 → 07:00 wraps past midnight.
+  return start < end ? m >= start && m < end : m >= start || m < end;
+}
+
+function safeZone(tz: string): string {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    return "UTC";
+  }
+}
+
+/** "today", "tomorrow", or a weekday / date for an ETA (YYYY-MM-DD). */
+export function dayName(eta: string, timeZone: string, now = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: safeZone(timeZone) }).format(now); // YYYY-MM-DD
+  const days = Math.round((Date.parse(eta + "T12:00:00Z") - Date.parse(today + "T12:00:00Z")) / 86400_000);
+  const d = new Date(eta + "T12:00:00Z");
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days > 1 && days < 7) return d.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function line(e: NotifyEvent, tz: string, now: Date): string {
+  switch (e.kind) {
+    case "shipped":
+      return e.eta ? `Shipped · arriving ${dayName(e.eta, tz, now)}` : "Shipped";
+    case "outForDelivery":
+      return e.etaWindow ? `Out for delivery · ${e.etaWindow}` : "Out for delivery";
+    case "delivered":
+      return "Delivered";
+    case "problem":
+      return e.statusText || "Delivery problem";
+    case "dateChanged":
+      return `Now arriving ${dayName(e.eta!, tz, now)}` + (e.prevEta ? ` (was ${dayName(e.prevEta, tz, now)})` : "");
+    case "newPackage":
+      return e.merchant ? `New package from ${e.merchant}` : "New package added";
+    case "amazon":
+      return e.detail === "challenge"
+        ? "Amazon showed a robot check. Sign in again in Inbound's Settings."
+        : "Amazon signed you out. Sign in again in Inbound's Settings.";
+  }
+}
+
+const GROUP_TITLE: Record<NotifyKind, (n: number) => string> = {
+  shipped: (n) => `${n} packages shipped`,
+  outForDelivery: (n) => `${n} packages out for delivery`,
+  delivered: (n) => `${n} packages delivered`,
+  problem: (n) => `${n} delivery problems`,
+  dateChanged: (n) => `${n} delivery dates changed`,
+  newPackage: (n) => `${n} new packages`,
+  amazon: () => "Amazon needs you",
+};
+
+const SHORT: Record<NotifyKind, string> = {
+  shipped: "Shipped",
+  outForDelivery: "Out for delivery",
+  delivered: "Delivered",
+  problem: "Problem",
+  dateChanged: "New date",
+  newPackage: "Added",
+  amazon: "Amazon",
+};
+
+function single(e: NotifyEvent, tz: string, now: Date): Message {
+  return {
+    title: e.title,
+    body: line(e, tz, now),
+    threadId: e.shipmentId ?? e.kind,
+    // A newer notification about the same package replaces the older one.
+    collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind,
+    data: e.shipmentId ? { shipmentId: e.shipmentId } : undefined,
+  };
+}
+
+/**
+ * Turns one device's events into notifications. Delivery problems always go out on their own;
+ * with `combine`, everything else that happened together becomes one summary.
+ */
+export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date()): Message[] {
+  // A package that changed twice while you weren't listening: only its latest news matters.
+  const latest = new Map<string, NotifyEvent>();
+  for (const e of events) latest.set(e.shipmentId ?? e.kind, e);
+  const list = [...latest.values()];
+  const tz = p.timeZone;
+  const alone = list.filter((e) => e.kind === "problem" || e.kind === "amazon" || !p.combine);
+  const rest = list.filter((e) => !alone.includes(e));
+  const out = alone.map((e) => single(e, tz, now));
+  if (rest.length === 1) out.push(single(rest[0]!, tz, now));
+  else if (rest.length > 1) {
+    const kinds = new Set(rest.map((e) => e.kind));
+    const sameKind = kinds.size === 1;
+    out.push({
+      title: sameKind ? GROUP_TITLE[rest[0]!.kind](rest.length) : `${rest.length} package updates`,
+      body: sameKind ? rest.map((e) => e.title).join(", ") : rest.map((e) => `${SHORT[e.kind]}: ${e.title}`).join("\n"),
+      threadId: "inbound",
+    });
+  }
+  return out;
+}
+
+/** Checks and tidies what the app sent. */
+export function parsePrefs(raw: unknown): DevicePrefs | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const events = Array.isArray(r.events) ? r.events.filter((e): e is NotifyKind => NOTIFY_KINDS.includes(e as NotifyKind)) : [];
+  const q = r.quiet as Record<string, unknown> | null | undefined;
+  const mins = (v: unknown) => (typeof v === "number" && v >= 0 && v < 1440 ? Math.floor(v) : null);
+  const start = q ? mins(q.start) : null;
+  const end = q ? mins(q.end) : null;
+  return {
+    events,
+    outgoing: r.outgoing === true,
+    combine: r.combine !== false,
+    quiet: start !== null && end !== null ? { start, end } : null,
+    timeZone: typeof r.timeZone === "string" ? safeZone(r.timeZone) : "UTC",
+  };
+}

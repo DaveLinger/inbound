@@ -3,15 +3,23 @@ import { handleEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { autoArchiveDelivered } from "./db.ts";
 import { pollDue } from "./poll.ts";
+import { notifyChanges } from "./notify.ts";
 
 export default {
   fetch: app.fetch,
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
-      pollDue(env.DB, env).then((results) => {
-        if (results.length) console.log("poll", JSON.stringify(results));
-      }),
+      pollDue(env.DB, env)
+        .then((results) => {
+          if (results.length) console.log("poll", JSON.stringify(results));
+        })
+        // Then tell the apps what changed (and send anything quiet hours held back).
+        .then(() => notifyChanges(env))
+        .then((n) => {
+          if (n.events || n.sent) console.log("notify", JSON.stringify(n));
+        })
+        .catch((e) => console.error("poll/notify", e)),
     );
     // Delivered packages clear off the main list on their own after a few days.
     const days = Number(env.AUTO_ARCHIVE_DAYS ?? 3);

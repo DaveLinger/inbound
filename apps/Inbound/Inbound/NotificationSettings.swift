@@ -98,6 +98,7 @@ struct NotificationSettingsForm: View {
     @AppStorage("notify.quietStart") private var quietStart = 22 * 60
     @AppStorage("notify.quietEnd") private var quietEnd = 7 * 60
     @State private var denied = false
+    private let push = Push.shared
 
     var body: some View {
         Section {
@@ -117,11 +118,26 @@ struct NotificationSettingsForm: View {
                 Text("Notifications for Inbound are turned off in \(systemSettingsName). Turn them on there first.")
                     .foregroundStyle(.orange)
             } else {
-                Text("Your server sends these through the Inbound relay. Each device keeps its own choices. Not switched on yet: these take effect once push is live.")
+                Text("Your server sends these through the Inbound relay. Each device keeps its own choices.")
             }
         }
 
         if enabled && !denied {
+            Section {
+                Button {
+                    Task { await push.sendTest() }
+                } label: {
+                    HStack {
+                        Text("Send a test notification")
+                        if push.testing { Spacer(); ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(push.testing)
+            } footer: {
+                if let msg = push.testResult ?? push.lastError {
+                    Text(msg)
+                }
+            }
             Section("Notify me when") {
                 ForEach(NotifyEvent.allCases) { EventToggle(event: $0) }
             }

@@ -29,6 +29,7 @@ import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
 import { parseClientUpdate } from "./client-update.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
+import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
 
@@ -107,6 +108,8 @@ app.patch("/api/shipments/:id", async (c) => {
   // A title you typed is yours: app updates (Amazon item names) won't replace it.
   if (patch.title !== undefined) patch.title_locked = 1;
   const s = await updateShipment(c.env.DB, c.req.param("id"), patch);
+  // Your own edit (a new date, say) isn't news to send you.
+  if (s) await markSeen(c.env.DB, s.id);
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
 });
 
@@ -150,7 +153,9 @@ app.post("/api/shipments/:id/archive", async (c) => {
 app.post("/api/shipments/:id/refresh", async (c) => {
   const s = await getShipment(c.env.DB, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
-  return c.json(await pollOne(c.env.DB, c.env, s));
+  const out = await pollOne(c.env.DB, c.env, s);
+  c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
+  return c.json(out);
 });
 
 app.delete("/api/shipments/:id", async (c) => {
@@ -179,6 +184,7 @@ app.post("/api/client/amazon/state", async (c) => {
   const b = await c.req.json<{ state?: string; detail?: string }>().catch(() => ({}) as { state?: string; detail?: string });
   if (!b.state || !["signed_in", "signed_out", "challenge"].includes(b.state)) return c.json({ error: "state must be signed_in, signed_out or challenge" }, 400);
   await setClientState(c.env.DB, "amazon", b.state, typeof b.detail === "string" ? b.detail.slice(0, 300) : null);
+  c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
   return c.json(await getClientState(c.env.DB, "amazon"));
 });
 
@@ -196,6 +202,7 @@ app.post("/api/shipments/:id/client-update", async (c) => {
   const fresh = (await getShipment(c.env.DB, s.id))!;
   // A carrier number from the page: look it up now rather than at the next cron tick.
   const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;
+  c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
   return c.json({ shipment: poll ? await getShipment(c.env.DB, s.id) : fresh, ...note, poll });
 });
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
@@ -220,6 +227,7 @@ app.get("/api/status", async (c) => {
     auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 3),
     amazon,
     problems,
+    push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
   });
 });
 
@@ -243,4 +251,37 @@ app.post("/api/ingest", async (c) => {
   const dryRun = c.req.query("dry_run") === "1";
   if (dryRun) return c.json(await analyzeEmail(c.env, email));
   return c.json(await ingestEmail(c.env, email, { skipSenderCheck: true }));
+});
+
+// --- Push notifications ---
+
+/**
+ * An app turning notifications on (or changing its choices). `handle` comes from the relay's
+ * /v1/register; `prefs` is { events, outgoing, combine, quiet: {start, end} | null, timeZone }.
+ */
+app.put("/api/devices", async (c) => {
+  const b = await c.req.json<{ handle?: unknown; name?: unknown; prefs?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  const prefs = parsePrefs(b.prefs);
+  if (typeof b.handle !== "string" || b.handle.length < 20 || b.handle.length > 600) return c.json({ error: "handle is required" }, 400);
+  if (!prefs) return c.json({ error: "prefs is required" }, 400);
+  await saveDevice(c.env.DB, b.handle, typeof b.name === "string" ? b.name.slice(0, 100) : null, prefs);
+  return c.json({ ok: true, prefs });
+});
+
+/** Notifications turned off on that device. */
+app.post("/api/devices/remove", async (c) => {
+  const b = await c.req.json<{ handle?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  if (typeof b.handle !== "string") return c.json({ error: "handle is required" }, 400);
+  await removeDevice(c.env.DB, b.handle);
+  return c.json({ ok: true });
+});
+
+/** Sends one notification right away, to check the whole path works. */
+app.post("/api/devices/test", async (c) => {
+  const b = await c.req.json<{ handle?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  if (typeof b.handle !== "string") return c.json({ error: "handle is required" }, 400);
+  const r = await sendOne(c.env, b.handle, { title: "Inbound", body: "Notifications are working.", threadId: "inbound-test" });
+  if (r === "ok") return c.json({ ok: true });
+  if (r === "gone") return c.json({ error: "This device's notifications are off or the app was reinstalled. Turn them on again." }, 410);
+  return c.json({ error: r }, 502);
 });

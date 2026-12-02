@@ -38,6 +38,8 @@ open --env INBOUND_SERVER=http://localhost:8788 --env INBOUND_PASSWORD=<test pas
 | `EditForms.swift` | Add a package (with a live carrier check) and edit one |
 | `RootView.swift` | Tabs, sign-in, and Settings (server keys status, forwarding address, developer mode) |
 | `Amazon/` | Amazon sign-in sheet, the hidden page reader and its script (`AmazonWeb`), the text rules (`AmazonParse`, unit-tested in `InboundTests`), and the check runner (`AmazonChecker`) |
+| `Push.swift` | Push notifications: device token → relay handle → server, plus the app delegate |
+| `NotificationSettings.swift` | Settings → Notifications: which events, outgoing, combine, quiet hours, a test button |
 | `DebugScreen.swift` | Developer mode's Debug tab: failing lookups and received emails with their parse results |
 
 Tests: `xcodebuild -project Inbound.xcodeproj -scheme Inbound -destination 'platform=macOS' -derivedDataPath build/dd test`.

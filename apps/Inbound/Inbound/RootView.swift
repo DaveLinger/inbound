@@ -18,6 +18,7 @@ struct RootView: View {
         // Fresh on launch, on coming back to the app, and every five minutes while it's open.
         // Amazon pages are read at most every 30 minutes (AmazonChecker.minGap).
         .task(id: model.isConfigured) {
+            Push.shared.start(model)
             guard model.isConfigured else { return }
             await model.load()
             await amazon.runIfDue(model)

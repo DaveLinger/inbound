@@ -4,6 +4,11 @@ import SwiftUI
 struct InboundApp: App {
     @State private var model = AppModel()
     @State private var amazon = AmazonChecker()
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #else
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
 
     var body: some Scene {
         WindowGroup {

@@ -13,6 +13,7 @@ import {
   logEmail,
 } from "./db.ts";
 import type { Env } from "./env.ts";
+import { notifyChanges } from "./notify.ts";
 
 export interface IngestOutcome {
   outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error";
@@ -163,6 +164,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
     const email = await parseRawEmail(message.raw, message.from, message.to);
     const r = await ingestEmail(env, email);
     console.log(`email ${r.emailId}: ${r.outcome}`, r.shipmentIds);
+    if (r.outcome === "created" || r.outcome === "updated") await notifyChanges(env).catch((e) => console.error("notify", e));
   } catch (err) {
     // Never bounce back to Gmail (it would disable forwarding); just log.
     console.error("email ingest failed", err);
