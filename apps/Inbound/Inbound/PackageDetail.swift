@@ -32,11 +32,19 @@ struct PackageDetail: View {
         }
     }
 
+    /// Loads the package's history. A failure is retried once (a phone back from sleep can drop the
+    /// first request), then shown, so a missing history never looks like a package without scans.
     private func reload() async {
-        do {
-            detail = try await model.detail(id)
-        } catch {
-            self.error = error.localizedDescription
+        for attempt in 0..<2 {
+            do {
+                detail = try await model.detail(id)
+                error = nil
+                return
+            } catch {
+                if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+                self.error = error.localizedDescription
+                if attempt == 0 { try? await Task.sleep(for: .seconds(1)) }
+            }
         }
     }
 
@@ -47,7 +55,15 @@ struct PackageDetail: View {
                 header(s)
                 facts(s)
                 if !s.itemList.isEmpty { items(s) }
-                if let events = detail?.events, !events.isEmpty { timeline(events) }
+                if let events = detail?.events, !events.isEmpty {
+                    timeline(events)
+                } else if detail == nil, let error {
+                    Card(title: "Tracking history") {
+                        Label("Couldn't load: \(error)", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                        Button("Try again") { Task { await reload() } }
+                    }
+                }
             }
             .padding()
             .frame(maxWidth: 680, alignment: .leading)
