@@ -31,3 +31,13 @@ export function webCheckDue(
   if (!s.client_checked_at) return true;
   return now - Date.parse(s.client_checked_at) >= Math.max(delay, 45 * MIN);
 }
+
+/**
+ * A 17TRACK package the apps should also read from the carrier's site: 17TRACK has no expected
+ * date for it, or hasn't shown a new scan in 6 hours (it often trails the carrier by hours, and
+ * misses "out for delivery").
+ */
+export function needsPageRead(s: { status: ShipmentStatus; eta_date: string | null; last_event_ms: number | null }, now = Date.now()): boolean {
+  if (s.status === "delivered") return false;
+  return !s.eta_date || s.last_event_ms === null || now - s.last_event_ms > 6 * HOUR;
+}

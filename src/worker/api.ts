@@ -242,7 +242,7 @@ app.get("/api/client/web/queue", async (c) => {
   const state = await getClientState(c.env.DB, "web");
   const pausedUntil = state?.value === "challenge" ? new Date(Date.parse(state.updated_at) + WEB_PAUSE_MS).toISOString() : null;
   if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return c.json({ paused_until: pausedUntil, items: [] });
-  return c.json({ paused_until: null, items: await webQueue(c.env.DB) });
+  return c.json({ paused_until: null, items: await webQueue(c.env.DB, Date.now(), c.env.TIMEZONE) });
 });
 
 /**

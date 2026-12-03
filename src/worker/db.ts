@@ -6,7 +6,7 @@ import type { ImportRow } from "../ingest/deliveries-import.ts";
 import { amazonShipmentId, type Category, type Direction, type ParsedShipment } from "../ingest/parse.ts";
 import type { ClientUpdate } from "./client-update.ts";
 import { webTrackUrl } from "../carriers/web-read.ts";
-import { webCheckDue } from "./cadence.ts";
+import { needsPageRead, webCheckDue } from "./cadence.ts";
 
 export interface Shipment {
   id: string;
@@ -242,17 +242,21 @@ export async function handToApps(db: D1Database, id: string) {
     .run();
 }
 
-/** Packages the apps should look up on the carrier's website now, least recently checked first. */
-export async function webQueue(db: D1Database, now_ = Date.now()) {
+/**
+ * Packages the apps should look up on the carrier's website now, least recently checked first:
+ * the ones handed to them, and 17TRACK ones that 17TRACK isn't keeping current.
+ */
+export async function webQueue(db: D1Database, now_ = Date.now(), tz = "America/New_York") {
   const { results } = await db
     .prepare(
-      `SELECT id, title, carrier, tracking_number, status, eta_date, created_at, client_checked_at, client_error
+      `SELECT id, title, carrier, tracking_number, status, eta_date, created_at, client_checked_at, client_error, aggregator, last_event_at
          FROM shipments
-        WHERE archived_at IS NULL AND aggregator = 'web' AND status != 'delivered' AND tracking_number IS NOT NULL
+        WHERE archived_at IS NULL AND aggregator IN ('web', '17track') AND status != 'delivered' AND tracking_number IS NOT NULL
         ORDER BY client_checked_at IS NOT NULL, client_checked_at`,
     )
-    .all<{ id: string; title: string; carrier: CarrierId; tracking_number: string; status: ShipmentStatus; eta_date: string | null; created_at: string; client_checked_at: string | null; client_error: string | null }>();
+    .all<{ id: string; title: string; carrier: CarrierId; tracking_number: string; status: ShipmentStatus; eta_date: string | null; created_at: string; client_checked_at: string | null; client_error: string | null; aggregator: string; last_event_at: string | null }>();
   return results
+    .filter((r) => r.aggregator === "web" || needsPageRead({ ...r, last_event_ms: r.last_event_at ? eventMs(r.last_event_at, tz) : null }, now_))
     .filter((r) => webCheckDue(r, now_))
     .map((r) => ({ id: r.id, title: r.title, carrier: r.carrier, tracking_number: r.tracking_number, url: webTrackUrl(r.carrier, r.tracking_number) }))
     .filter((r) => r.url);
@@ -260,7 +264,8 @@ export async function webQueue(db: D1Database, now_ = Date.now()) {
 
 /** A carrier page the app read: same as an API result, but the poller stays out of it. */
 export async function applyWebRead(db: D1Database, s: Shipment, r: TrackingResult) {
-  const changed = await applyTracking(db, s, r, null);
+  // A 17TRACK package stays on the server's schedule; the page read only fills in.
+  const changed = await applyTracking(db, s, r, s.aggregator === "web" ? null : s.next_poll_at);
   const ts = now();
   await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = NULL WHERE id = ?").bind(ts, s.id).run();
   return changed;
@@ -450,6 +455,16 @@ export async function applyTracking(
   nextPollAt: string | null,
 ): Promise<boolean> {
   const ts = now();
+  // Two sources for one package (17TRACK and the carrier's page): an older copy than the one
+  // saved doesn't replace it, it only counts as a poll.
+  const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => eventMs(e.timestamp, "America/New_York")));
+  if (s.last_event_at && Number.isFinite(newest) && newest < eventMs(s.last_event_at, "America/New_York")) {
+    await db
+      .prepare("UPDATE shipments SET last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ? WHERE id = ?")
+      .bind(ts, nextPollAt, ts, s.id)
+      .run();
+    return false;
+  }
   // A store's "delivered" email often beats the carrier's own scan: until the carrier says
   // delivered too (or reports a problem), its older "out for delivery" doesn't undo it.
   const held = s.status === "delivered" && r.status !== "delivered" && r.status !== "exception";
@@ -459,7 +474,8 @@ export async function applyTracking(
     db
       .prepare(
         `UPDATE shipments SET status = ?, status_text = ?, eta_date = COALESCE(?, eta_date),
-           eta_window = ?, eta_source = CASE WHEN ? IS NOT NULL THEN 'carrier' ELSE eta_source END,
+           eta_window = COALESCE(?, CASE WHEN ? IS NOT NULL THEN NULL ELSE eta_window END),
+           eta_source = CASE WHEN ? IS NOT NULL THEN 'carrier' ELSE eta_source END,
            delivered_at = ?, last_location = ?, last_event_at = ?, carrier_url = ?,
            last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ?
          WHERE id = ?`,
@@ -469,6 +485,7 @@ export async function applyTracking(
         held ? s.status_text : r.statusText || null,
         r.etaDate ?? null,
         r.etaWindow ?? null,
+        r.etaDate ?? null,
         r.etaDate ?? null,
         held ? s.delivered_at : (r.deliveredAt ?? null),
         r.lastLocation ?? null,

@@ -54,7 +54,7 @@ Each package is tracked by the best source that will answer for it:
 | --- | --- | --- |
 | **1. Carrier APIs** (UPS, FedEx, USPS) | The server | The best data: fast, clean, free, and it refreshes on its own around the clock |
 | **2. 17TRACK** | The server | An aggregator for numbers a carrier's API won't serve. Free credits only, never history |
-| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort. The page has to be read from your own device to get past bot detection, so it only happens while the app is running |
+| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort, and a check on 17TRACK when it has no expected date or no new scan in 6 hours. The page has to be read from your own device to get past bot detection, so it only happens while the app is running |
 
 The server polls on a schedule that fits the package: every 6 hours with only a label, every 3 in
 transit, hourly the day it's due, every 20 minutes out for delivery, and never once delivered.
