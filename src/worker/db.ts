@@ -77,6 +77,18 @@ const STATUS_WORDS: Record<ShipmentStatus, string> = {
   delivered: "Delivered",
 };
 
+const TZ = "America/New_York";
+
+/** The local day (YYYY-MM-DD) of a moment. */
+const localDay = (ms: number, tz = TZ) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(ms));
+
+/** Whether a package marked out for delivery went out today: an out-for-delivery scan today, or its last scan was. */
+function outToday(s: Shipment, r: TrackingResult, nowMs = Date.now()): boolean {
+  const today = localDay(nowMs);
+  const isToday = (ts: string | null | undefined) => !!ts && localDay(eventMs(ts, TZ)) === today;
+  return r.events.some((e) => e.status === "out_for_delivery" && isToday(e.timestamp)) || isToday(s.last_event_at);
+}
+
 /**
  * An event time in milliseconds. USPS sends the scan's local time with no zone; it's read in `tz`
  * so it sorts against times that carry one (email and device updates are UTC).
@@ -457,8 +469,8 @@ export async function applyTracking(
   const ts = now();
   // Two sources for one package (17TRACK and the carrier's page): an older copy than the one
   // saved doesn't replace it, it only counts as a poll.
-  const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => eventMs(e.timestamp, "America/New_York")));
-  if (s.last_event_at && Number.isFinite(newest) && newest < eventMs(s.last_event_at, "America/New_York")) {
+  const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => eventMs(e.timestamp, TZ)));
+  if (s.last_event_at && Number.isFinite(newest) && newest < eventMs(s.last_event_at, TZ)) {
     await db
       .prepare("UPDATE shipments SET last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ? WHERE id = ?")
       .bind(ts, nextPollAt, ts, s.id)
@@ -467,7 +479,11 @@ export async function applyTracking(
   }
   // A store's "delivered" email often beats the carrier's own scan: until the carrier says
   // delivered too (or reports a problem), its older "out for delivery" doesn't undo it.
-  const held = s.status === "delivered" && r.status !== "delivered" && r.status !== "exception";
+  const held =
+    (s.status === "delivered" && r.status !== "delivered" && r.status !== "exception") ||
+    // Out for delivery stays that way for the rest of the day: a later "in transit" scan (back at the
+    // facility, or a source running behind) reads to you as the package going backwards.
+    (s.status === "out_for_delivery" && STAGE[r.status] < STAGE.out_for_delivery && r.status !== "exception" && outToday(s, r));
   const status = held ? s.status : r.status;
   const changed = status !== s.status || (r.etaDate ?? null) !== s.eta_date;
   const stmts = [
