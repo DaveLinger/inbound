@@ -227,6 +227,7 @@ struct SettingsView: View {
                 }
             }
             if full && model.isConfigured {
+                if let update = model.serverUpdate { ServerUpdateSection(update: update) }
                 NotificationSettingsSection()
                 amazonSection
                 serverSections
@@ -381,6 +382,23 @@ struct SettingsView: View {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+}
+
+/// The connected server is older than the newest Inbound, or than this app needs.
+struct ServerUpdateSection: View {
+    let update: AppModel.ServerUpdate
+    static let guide = URL(string: "https://github.com/DaveLinger/inbound/blob/main/docs/deploy.md#updating-your-server")!
+
+    var body: some View {
+        Section {
+            Link(destination: Self.guide) {
+                Label(update == .required ? "Update your server" : "Server update available",
+                      systemImage: update == .required ? "exclamationmark.triangle.fill" : "arrow.down.circle")
+            }
+        } footer: {
+            Text(update == .required ? "This version of the app needs a newer server." : "Your server is behind the latest Inbound.")
         }
     }
 }

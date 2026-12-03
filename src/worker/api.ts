@@ -34,6 +34,7 @@ import { parseClientUpdate } from "./client-update.ts";
 import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
+import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
 import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
 
@@ -282,6 +283,7 @@ app.get("/api/status", async (c) => {
     problems,
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
     ai_spend: await aiSpend(e.DB),
+    server_version: serverVersion.version,
   });
 });
 

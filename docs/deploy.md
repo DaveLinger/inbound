@@ -55,6 +55,21 @@ delete those secrets with `npx wrangler secret delete NAME`, keeping `APP_PASSWO
 when wrangler is signed in to his account and the generic `wrangler.jsonc` otherwise, so a stray
 deploy can't replace the live server with an empty one.
 
+## Updating your server
+
+When the apps say **Server update available** in Settings, your server is running older code than the latest Inbound. Updating brings in the fixes; your packages, keys and settings stay as they are, and any database changes apply themselves on the first request after the deploy.
+
+- **Deployed with the button:** open your copy of the repo on GitHub and click **Sync fork → Update branch**. Cloudflare redeploys it within a minute or two.
+- **Deployed from a clone:**
+
+  ```sh
+  git pull
+  npm install
+  npm run deploy
+  ```
+
+If the notice says **Update your server**, that version of the app needs something the old server doesn't have, so some features won't work until you update.
+
 ## Email intake
 
 This part stays in the Cloudflare dashboard and Gmail. The examples use `example.com`.

@@ -135,6 +135,32 @@ final class AppModel {
     func loadStatus() async {
         guard let c = client else { return }
         do { status = try await c.get("/api/status") } catch { report(error) }
+        if latestServerVersion == nil { await loadLatestServerVersion() }
+    }
+
+    /// The oldest server this build works with. Raise it only when the app needs something new
+    /// from the server; Settings then says the server must be updated rather than that it can be.
+    static let minServerVersion = 0
+
+    /// The newest server version, from server-version.json in the public repo.
+    var latestServerVersion: Int?
+
+    private func loadLatestServerVersion() async {
+        struct File: Decodable { var version: Int }
+        let url = URL(string: "https://raw.githubusercontent.com/DaveLinger/inbound/main/server-version.json")!
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+        latestServerVersion = (try? JSONDecoder().decode(File.self, from: data))?.version
+    }
+
+    enum ServerUpdate { case available, required }
+
+    /// Whether the connected server is behind: nil when it's current (or it can't be told).
+    var serverUpdate: ServerUpdate? {
+        guard let st = status else { return nil }
+        let v = st.serverVersion ?? 0
+        if v < Self.minServerVersion { return .required }
+        if let latest = latestServerVersion, v < latest { return .available }
+        return nil
     }
 
     var settings: ServerSettings?

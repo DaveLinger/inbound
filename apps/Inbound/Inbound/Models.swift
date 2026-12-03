@@ -170,6 +170,8 @@ struct ServerStatus: Codable {
         var since: String?
     }
     var aiSpend: AISpend?
+    /// From server-version.json when the server was deployed. Missing (0) on servers from before it.
+    var serverVersion: Int?
 }
 
 /// One row of `/api/emails`: what came in and what the parser made of it.

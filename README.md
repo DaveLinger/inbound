@@ -175,8 +175,10 @@ Then point Gmail at it: **Settings → Forwarding** → add your Inbound address
 {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
 ```
 
-The full walkthrough (Email Routing, the Gmail filter, keys, a custom domain, archiving, importing
-from Deliveries) is in **[docs/deploy.md](docs/deploy.md)**.
+To update later, sync your fork on GitHub (button installs) or `git pull && npm run deploy`; the
+apps tell you in Settings when there's an update. The full walkthrough (Email Routing, the Gmail
+filter, keys, a custom domain, archiving, importing from Deliveries, updating) is in
+**[docs/deploy.md](docs/deploy.md)**.
 
 **Try things without deploying:**
 
