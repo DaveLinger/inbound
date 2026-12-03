@@ -41,6 +41,10 @@ struct RootView: View {
                 #endif
             }
         }
+        // A widget tap: inbound://package/<id>.
+        .onOpenURL { url in
+            if url.scheme == "inbound", url.host() == "package" { model.openPackage = url.lastPathComponent }
+        }
         .onChange(of: phase) { _, now in
             if now == .active, model.isConfigured {
                 Task {
@@ -59,7 +63,9 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    @Environment(AppModel.self) private var model
     @AppStorage("developerMode") private var developerMode = false
+    @State private var tab = "packages"
 
     var body: some View {
         #if os(macOS)
@@ -70,19 +76,20 @@ struct MainTabs: View {
     }
 
     private var tabs: some View {
-        TabView {
-            Tab("Packages", systemImage: "shippingbox") { PackagesScreen() }
-            Tab("Archive", systemImage: "archivebox") { ArchiveScreen() }
+        TabView(selection: $tab) {
+            Tab("Packages", systemImage: "shippingbox", value: "packages") { PackagesScreen() }
+            Tab("Archive", systemImage: "archivebox", value: "archive") { ArchiveScreen() }
             if developerMode {
-                Tab("Debug", systemImage: "ladybug") { DebugScreen() }
+                Tab("Debug", systemImage: "ladybug", value: "debug") { DebugScreen() }
             }
             #if os(iOS)
-            Tab("Settings", systemImage: "gearshape") {
+            Tab("Settings", systemImage: "gearshape", value: "settings") {
                 NavigationStack { SettingsView().screenTitle("Settings") }
             }
             #endif
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: model.openPackage) { _, id in if id != nil { tab = "packages" } }
     }
 }
 

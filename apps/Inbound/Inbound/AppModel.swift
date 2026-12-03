@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// Everything the screens share: the server connection, both lists, and the actions.
 @Observable
@@ -23,6 +24,8 @@ final class AppModel {
     var lastError: String?
     var lastLoaded: Date?
     var showingAdd = false
+    /// A package a widget was tapped for; the Packages screen opens it.
+    var openPackage: String?
 
     var isConfigured: Bool { hasPassword && URL(string: serverURL) != nil }
     /// Signed in, but the server hasn't answered once since launch: show sign-in instead of empty lists.
@@ -40,6 +43,9 @@ final class AppModel {
             hasPassword = true
         }
         #endif
+        // The widgets read the address from the App Group and the password from the shared Keychain group.
+        Shared.serverURL = serverURL
+        Keychain.shareIfNeeded("password")
     }
 
     private var client: APIClient? {
@@ -65,6 +71,7 @@ final class AppModel {
         UserDefaults.standard.set(trimmed, forKey: "serverURL")
         Keychain.write("password", password)
         serverURL = trimmed
+        Shared.serverURL = trimmed
         hasPassword = true
         await load()
     }
@@ -77,6 +84,8 @@ final class AppModel {
         archiveLoaded = false
         details = [:]
         detailErrors = [:]
+        Shared.clearSnapshot()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: Loading
@@ -94,12 +103,23 @@ final class AppModel {
         defer { loading = false }
         do {
             active = try await c.get("/api/shipments")
+            shareWithWidgets()
             if archiveLoaded { archived = try await c.get("/api/shipments?archived=1") }
             lastError = nil
             lastLoaded = .now
         } catch {
             report(error)
         }
+    }
+
+    /// Saves the list for the widgets and asks them to redraw, only when something changed so
+    /// background refreshes don't spend the widgets' daily reload budget.
+    private func shareWithWidgets() {
+        #if os(iOS)
+        guard Shared.loadSnapshot() != active else { return }
+        Shared.saveSnapshot(active)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     func loadArchive() async {

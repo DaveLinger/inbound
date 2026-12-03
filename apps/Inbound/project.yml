@@ -46,6 +46,42 @@ targets:
         "INFOPLIST_FILE[sdk=iphone*]": Inbound/Info-iOS.plist
         "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": Inbound/Inbound-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Inbound/Inbound-macOS.entitlements
+    dependencies:
+      # The widgets are iPhone-only for now.
+      - target: InboundWidgets
+        embed: true
+        destinationFilters: [iOS]
+  InboundWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes: ["*.entitlements"]
+      # The app's own types and rules, compiled into the widgets too.
+      - Inbound/Models.swift
+      - Inbound/Formatting.swift
+      - Inbound/Theme.swift
+      - Inbound/APIClient.swift
+      - Inbound/Keychain.swift
+      - Inbound/Shared.swift
+      - Inbound/Brand/Brand.swift
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Inbound
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.linger.inbound.widgets
+        PRODUCT_NAME: InboundWidgets
+        DEVELOPMENT_TEAM: 639MP5DV3C
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Widgets/InboundWidgets.entitlements
+        # WidgetKit and App Intents call in from any thread; the shared types are plain values.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        SKIP_INSTALL: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
   InboundTests:
     type: bundle.unit-test
     supportedDestinations: [macOS]

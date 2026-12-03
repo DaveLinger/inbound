@@ -24,9 +24,10 @@ enum Fmt {
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
-    static func daysUntil(_ ymd: String?) -> Int? {
+    /// Whole days from `now` (today unless a widget is drawing a later moment) to the date.
+    static func daysUntil(_ ymd: String?, from now: Date = .now) -> Int? {
         guard let d = day(ymd) else { return nil }
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = Calendar.current.startOfDay(for: now)
         return Calendar.current.dateComponents([.day], from: today, to: d).day
     }
 

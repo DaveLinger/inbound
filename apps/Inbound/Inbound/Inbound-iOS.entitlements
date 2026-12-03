@@ -5,5 +5,11 @@
 	<!-- Push notifications. Xcode switches this to production when exporting for TestFlight. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Shared with the widgets: the server address, the last package list, and (as a Keychain
+	     access group) the password. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.dev.linger.inbound</string>
+	</array>
 </dict>
 </plist>

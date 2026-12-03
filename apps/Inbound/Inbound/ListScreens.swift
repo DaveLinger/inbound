@@ -14,6 +14,11 @@ struct PackagesScreen: View {
         .sheet(isPresented: $model.showingAdd) {
             AddPackageView { created in selection = created.id }
         }
+        .onChange(of: model.openPackage, initial: true) { _, id in
+            guard let id else { return }
+            selection = id
+            model.openPackage = nil
+        }
     }
 }
 
