@@ -25,19 +25,20 @@ struct RootView: View {
             Push.shared.start(model)
             guard model.isConfigured else { return }
             await model.load()
-            await amazon.runIfDue(model)
             #if os(macOS)
-            // Carrier pages keep being checked after the window closes.
+            // Amazon orders and carrier pages keep being checked after the window closes.
+            amazon.startLoop(model)
             web.startLoop(model)
             #else
+            await amazon.runIfDue(model)
             await ClipboardCheck.run(model)
             await web.runIfDue(model)
             #endif
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
                 await model.load()
-                await amazon.runIfDue(model)
                 #if os(iOS)
+                await amazon.runIfDue(model)
                 await web.runIfDue(model)
                 #endif
             }

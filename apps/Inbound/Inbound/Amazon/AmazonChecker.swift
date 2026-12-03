@@ -33,6 +33,20 @@ final class AmazonChecker {
         hasSession = await AmazonWeb.hasSession()
     }
 
+    private var loop: Task<Void, Never>?
+
+    /// On the Mac, checks keep going after the window closes, for as long as the app runs (a Mac
+    /// left on with Inbound open does the Amazon reads for every device).
+    func startLoop(_ model: AppModel) {
+        guard loop == nil else { return }
+        loop = Task {
+            while !Task.isCancelled {
+                await runIfDue(model)
+                try? await Task.sleep(for: .seconds(5 * 60))
+            }
+        }
+    }
+
     /// Called on launch, on coming back to the app and on the app's timer: runs at most every 30 minutes.
     func runIfDue(_ model: AppModel) async {
         if let last = lastRun, Date.now.timeIntervalSince(last) < Self.minGap { return }
@@ -47,6 +61,10 @@ final class AmazonChecker {
         running = true
         lastRun = .now
         defer { running = false; progress = nil }
+        #if os(macOS)
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Checking Amazon orders")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
+        #endif
 
         let queue: AmazonQueue
         do { queue = try await model.amazonQueue() } catch { note("Queue", error.localizedDescription, ok: false); return }
