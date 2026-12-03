@@ -14,6 +14,7 @@ import {
   applyWebRead,
   recordWebError,
   webQueue,
+  claimWebItems,
   getClientState,
   setClientState,
   getShipment,
@@ -286,13 +287,18 @@ app.post("/api/shipments/:id/client-update", async (c) => {
 
 /** After a robot check, the apps leave the carrier's site alone this long. */
 const WEB_PAUSE_MS = 6 * 60 * 60 * 1000;
+/** How long a package handed to one device is kept from the others: a full run of 6 pages takes up to about 3 minutes. */
+const WEB_CLAIM_MS = 3 * 60 * 1000;
 
 /** Packages to look up on the carrier's website now. Empty for a while after a robot check. */
 app.get("/api/client/web/queue", async (c) => {
   const state = await getClientState(c.env.DB, "web");
   const pausedUntil = state?.value === "challenge" ? new Date(Date.parse(state.updated_at) + WEB_PAUSE_MS).toISOString() : null;
   if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return c.json({ paused_until: pausedUntil, items: [] });
-  return c.json({ paused_until: null, items: await webQueue(c.env.DB, Date.now(), c.env.TIMEZONE) });
+  const due = await webQueue(c.env.DB, Date.now(), c.env.TIMEZONE);
+  // A device reads at most 6 per run, so only those are reserved; the rest stay free for another device.
+  const mine = await claimWebItems(c.env.DB, due.slice(0, 6).map((d) => d.id), WEB_CLAIM_MS);
+  return c.json({ paused_until: null, items: due.filter((d) => mine.has(d.id)) });
 });
 
 /**

@@ -274,6 +274,25 @@ export async function webQueue(db: D1Database, now_ = Date.now(), tz = "America/
     .filter((r) => r.url);
 }
 
+/**
+ * Reserves due packages for the device that asked, for `ms`, and returns the ids it got. Another
+ * device asking in that time isn't given them. One conditional update, so two devices asking at
+ * the same moment can't both win the same package.
+ */
+export async function claimWebItems(db: D1Database, ids: string[], ms: number, now_ = Date.now()): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const nowIso = new Date(now_).toISOString();
+  const { results } = await db
+    .prepare(
+      `UPDATE shipments SET client_claim_until = ?
+        WHERE id IN (${ids.map(() => "?").join(",")}) AND (client_claim_until IS NULL OR client_claim_until <= ?)
+        RETURNING id`,
+    )
+    .bind(new Date(now_ + ms).toISOString(), ...ids, nowIso)
+    .all<{ id: string }>();
+  return new Set(results.map((r) => r.id));
+}
+
 /** A carrier page the app read: same as an API result, but the poller stays out of it. */
 export async function applyWebRead(db: D1Database, s: Shipment, r: TrackingResult) {
   // A 17TRACK package stays on the server's schedule; the page read only fills in.
