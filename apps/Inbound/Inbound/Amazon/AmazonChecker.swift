@@ -15,9 +15,6 @@ final class AmazonChecker {
     var progress: String?
     var lastRun: Date?
     var log: [Entry] = []
-    /// Developer mode: the last page read, to share for tuning the reader.
-    var lastPageHTML: String?
-    var lastPageURL: String?
 
     struct Entry: Identifiable {
         let id = UUID()
@@ -25,6 +22,8 @@ final class AmazonChecker {
         var title: String
         var result: String
         var ok: Bool
+        /// The Amazon page this check read, for copying from the Debug screen.
+        var url: String?
     }
 
     let reader = AmazonReader()
@@ -53,7 +52,7 @@ final class AmazonChecker {
         await run(model)
     }
 
-    func run(_ model: AppModel, keepHTML: Bool = UserDefaults.standard.bool(forKey: "developerMode")) async {
+    func run(_ model: AppModel) async {
         guard !running, model.isConfigured else { return }
         await refreshSession()
         // Never signed in on this device: nothing to do, and nothing to report.
@@ -76,11 +75,11 @@ final class AmazonChecker {
             progress = "Checking \(i + 1) of \(items.count)"
             guard let url = URL(string: item.url) else { continue }
             do {
-                var page = try await reader.read(url, keepHTML: keepHTML)
+                var page = try await reader.read(url)
                 if let wall = AmazonParse.wall(url: page.finalURL, text: page.read?.text ?? "") {
                     let reason = wall == .challenge ? "challenge" : "signed_out"
                     try? await model.amazonUpdate(item.id, .failure(reason))
-                    note(item.title, wall == .challenge ? "Robot check: stopped" : "Signed out: stopped", ok: false)
+                    note(item.title, wall == .challenge ? "Robot check: stopped" : "Signed out: stopped", ok: false, url: item.url)
                     if wall == .signedOut { hasSession = false }
                     break
                 }
@@ -89,27 +88,25 @@ final class AmazonChecker {
                 if !page.finalURL.contains("progress-tracker"), let r = page.read, let link = r.trackLink, let next = URL(string: link) {
                     orderItems = r.items
                     try? await Task.sleep(for: Self.pause)
-                    page = try await reader.read(next, keepHTML: keepHTML)
+                    page = try await reader.read(next)
                 }
-                lastPageHTML = page.html
-                lastPageURL = page.finalURL
                 guard var read = page.read else {
                     try? await model.amazonUpdate(item.id, .failure("unreadable"))
-                    note(item.title, "Couldn't read the page", ok: false)
+                    note(item.title, "Couldn't read the page", ok: false, url: page.finalURL)
                     continue
                 }
                 if read.items.isEmpty { read.items = orderItems }
                 let update = AmazonParse.update(from: read)
                 if update.isEmpty {
                     try? await model.amazonUpdate(item.id, .failure("unreadable"))
-                    note(item.title, "Page loaded, nothing recognizable", ok: false)
+                    note(item.title, "Page loaded, nothing recognizable", ok: false, url: page.finalURL)
                 } else {
                     try await model.amazonUpdate(item.id, update)
                     note(item.title, [update.status_text, update.eta_date.map { "ETA \($0)" }, update.items.map { "\($0.count) item(s)" }]
-                        .compactMap { $0 }.joined(separator: " · "), ok: true)
+                        .compactMap { $0 }.joined(separator: " · "), ok: true, url: page.finalURL)
                 }
             } catch {
-                note(item.title, error.localizedDescription, ok: false)
+                note(item.title, error.localizedDescription, ok: false, url: item.url)
             }
         }
         await model.load()
@@ -128,13 +125,12 @@ final class AmazonChecker {
     func signOut(_ model: AppModel) async {
         await AmazonWeb.signOut()
         hasSession = false
-        lastPageHTML = nil
         try? await model.setAmazonState("signed_out", detail: "Signed out in the app")
         await model.loadStatus()
     }
 
-    private func note(_ title: String, _ result: String, ok: Bool) {
-        log.insert(Entry(title: title, result: result, ok: ok), at: 0)
+    private func note(_ title: String, _ result: String, ok: Bool, url: String? = nil) {
+        log.insert(Entry(title: title, result: result, ok: ok, url: url), at: 0)
         if log.count > 50 { log.removeLast(log.count - 50) }
     }
 }

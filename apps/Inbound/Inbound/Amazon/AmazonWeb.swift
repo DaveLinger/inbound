@@ -129,12 +129,11 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
     struct Page {
         var finalURL: String
         var read: AmazonPageRead?
-        var html: String?
     }
 
     /// Loads `url`, waits for the page to settle, and reads it. Amazon draws parts of these pages
     /// with script after load, so it re-reads for a few seconds until a status shows up.
-    func read(_ url: URL, keepHTML: Bool) async throws -> Page {
+    func read(_ url: URL) async throws -> Page {
         webView.stopLoading()
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             loaded = c
@@ -147,8 +146,7 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
             if let r = read, r.primary != nil || !r.events.isEmpty { break }
             if let r = read, AmazonParse.wall(url: r.url, text: r.text) != nil { break }
         }
-        let html = keepHTML ? (try? await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String) : nil
-        return Page(finalURL: webView.url?.absoluteString ?? url.absoluteString, read: read, html: html)
+        return Page(finalURL: webView.url?.absoluteString ?? url.absoluteString, read: read)
     }
 
     private func extract() async throws -> AmazonPageRead? {

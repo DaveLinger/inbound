@@ -76,21 +76,10 @@ struct DebugList: View {
                         Text(amazon.hasSession ? "No checks yet" : "Not signed in to Amazon").foregroundStyle(.secondary)
                     }
                     ForEach(amazon.log) { e in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.title).font(.headline).lineLimit(1)
-                            Text(e.result).font(.subheadline).foregroundStyle(e.ok ? Color.primary : Color.red)
-                            Text(e.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let html = amazon.lastPageHTML, let file = savePage(html) {
-                        ShareLink(item: file) { Label("Share last Amazon page", systemImage: "square.and.arrow.up") }
+                        AmazonCheckRow(entry: e)
                     }
                 } header: {
                     Text("Amazon checks")
-                } footer: {
-                    if amazon.lastPageHTML != nil {
-                        Text("The shared page is the raw Amazon page, with your name and address. It's for tuning the reader; send it only to yourself.")
-                    }
                 }
                 Section {
                     if web.log.isEmpty {
@@ -137,11 +126,6 @@ struct DebugList: View {
     }
 
     /// Writes the last Amazon page to a temporary file for the share sheet.
-    private func savePage(_ html: String) -> URL? {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("amazon-page.html")
-        do { try html.write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
-    }
-
     private func reload() async {
         async let a: Void = model.loadStatus()
         async let b: Void = model.loadEmails()
@@ -249,4 +233,41 @@ private struct EmailDetail: View {
 func senderName(_ from: String) -> String {
     let name = from.split(separator: "<").first.map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
     return (name?.isEmpty == false ? name : nil) ?? from
+}
+
+/// One Amazon check. Tapping it copies the Amazon page it read; the time line says so for a moment.
+struct AmazonCheckRow: View {
+    let entry: AmazonChecker.Entry
+    @State private var copied = false
+
+    var body: some View {
+        let row = VStack(alignment: .leading, spacing: 2) {
+            Text(entry.title).font(.headline).lineLimit(1)
+            Text(entry.result).font(.subheadline).foregroundStyle(entry.ok ? Color.primary : Color.red)
+            if copied {
+                Label("Link copied", systemImage: "checkmark").font(.caption).foregroundStyle(.green)
+            } else {
+                Text(entry.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        if let url = entry.url {
+            row
+                .onTapGesture {
+                    Pasteboard.copy(url)
+                    withAnimation { copied = true }
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        withAnimation { copied = false }
+                    }
+                }
+                .sensoryFeedback(.success, trigger: copied) { _, now in now }
+                .help("Copy the Amazon page link")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Copies the Amazon page link")
+        } else {
+            row
+        }
+    }
 }
