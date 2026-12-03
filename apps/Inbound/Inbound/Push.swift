@@ -203,6 +203,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
     }
+    /// Tapping a package's notification opens that package.
+    /// The system calls this on the main thread and expects the handler back there.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.content.userInfo["shipmentId"] as? String
+        MainActor.assumeIsolated { if let id { AppModel.shared.openPackage = id } }
+        completionHandler()
+    }
 }
 #else
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -217,6 +224,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+    /// Tapping a package's notification opens that package.
+    /// The system calls this on the main thread and expects the handler back there.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.content.userInfo["shipmentId"] as? String
+        MainActor.assumeIsolated { if let id { AppModel.shared.openPackage = id } }
+        completionHandler()
     }
 }
 #endif
