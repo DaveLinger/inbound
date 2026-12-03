@@ -1,0 +1,39 @@
+# Keeps your copy of Inbound current. Once a day it brings in the latest code from
+# DaveLinger/inbound and commits it; Cloudflare then redeploys your Worker, and the Worker
+# applies any database changes itself. Your wrangler.jsonc (your Worker's name, database and
+# settings) and these workflow files are left as they are; every other file is replaced.
+#
+# To stop updates: Actions tab -> "Update from Inbound" -> ... -> Disable workflow.
+# To update right now: Actions tab -> "Update from Inbound" -> Run workflow.
+name: Update from Inbound
+
+on:
+  schedule:
+    - cron: "37 9 * * *" # daily, 09:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    # Never in the original repo, only in copies of it.
+    if: github.repository != 'DaveLinger/inbound'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring in the latest Inbound
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/DaveLinger/inbound.git main
+          upstream=$(git rev-parse FETCH_HEAD)
+          # Make every file match upstream, then put back what's yours.
+          git read-tree -u --reset FETCH_HEAD
+          git restore --source=HEAD --staged --worktree -- wrangler.jsonc .github/workflows
+          if git diff --cached --quiet; then
+            echo "Already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update from DaveLinger/inbound ${upstream:0:7}"
+          git push
+          echo "Updated to ${upstream:0:7}; Cloudflare will redeploy."

@@ -57,9 +57,11 @@ deploy can't replace the live server with an empty one.
 
 ## Updating your server
 
-When the apps say **Server update available** in Settings, your server is running older code than the latest Inbound. Updating brings in the fixes; your packages, keys and settings stay as they are, and any database changes apply themselves on the first request after the deploy.
+Updating brings in the fixes; your packages, keys and settings stay as they are, and any database changes apply themselves on the first request after the deploy. When your server is behind, the apps say **Server update available** in Settings.
 
-- **Deployed with the button:** open your copy of the repo on GitHub and click **Sync fork → Update branch**. Cloudflare redeploys it within a minute or two.
+- **Deployed with the button:** nothing to do. Your copy of the repo has a GitHub Action, **Update from Inbound**, that brings in the latest code once a day; Cloudflare then redeploys. To update right away, open your repo's **Actions** tab → **Update from Inbound** → **Run workflow**. To turn updates off, use **Disable workflow** on the same page.
+
+  The Action replaces every file except your `wrangler.jsonc` and the files in `.github/workflows`, so changes you've made to other files are overwritten. If a new version ever needs a change in `wrangler.jsonc` (a new setting or schedule), you add that yourself; this guide will say what.
 - **Deployed from a clone:**
 
   ```sh
