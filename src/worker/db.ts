@@ -416,7 +416,11 @@ export async function applyTracking(
   nextPollAt: string | null,
 ): Promise<boolean> {
   const ts = now();
-  const changed = r.status !== s.status || (r.etaDate ?? null) !== s.eta_date;
+  // A store's "delivered" email often beats the carrier's own scan: until the carrier says
+  // delivered too (or reports a problem), its older "out for delivery" doesn't undo it.
+  const held = s.status === "delivered" && r.status !== "delivered" && r.status !== "exception";
+  const status = held ? s.status : r.status;
+  const changed = status !== s.status || (r.etaDate ?? null) !== s.eta_date;
   const stmts = [
     db
       .prepare(
@@ -427,12 +431,12 @@ export async function applyTracking(
          WHERE id = ?`,
       )
       .bind(
-        r.status,
-        r.statusText || null,
+        status,
+        held ? s.status_text : r.statusText || null,
         r.etaDate ?? null,
         r.etaWindow ?? null,
         r.etaDate ?? null,
-        r.deliveredAt ?? null,
+        held ? s.delivered_at : (r.deliveredAt ?? null),
         r.lastLocation ?? null,
         r.events[0]?.timestamp || null,
         r.url,
