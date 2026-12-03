@@ -112,7 +112,7 @@ struct AddPackageView: View {
                 onCreated(s)
                 dismiss()
             } catch let e as APIError where e.status == 409 {
-                error = "You're already tracking that number."
+                error = e.message
             } catch {
                 self.error = error.localizedDescription
             }

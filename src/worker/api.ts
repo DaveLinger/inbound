@@ -90,7 +90,7 @@ app.post("/api/shipments", async (c) => {
   }
   if (number) {
     const existing = await findByTracking(c.env.DB, number);
-    if (existing) return c.json({ error: "already tracked", shipment: existing }, 409);
+    if (existing) return c.json({ error: `You're already tracking that number as "${existing.title}".`, shipment: existing }, 409);
   }
   if (!number && !body.title) return c.json({ error: "tracking_number or title required" }, 400);
 
@@ -113,7 +113,14 @@ app.post("/api/shipments", async (c) => {
 
 app.patch("/api/shipments/:id", async (c) => {
   const patch = await c.req.json<Partial<Record<EditableField, string | number | null>>>();
-  if (patch.tracking_number) patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
+  if (patch.tracking_number) {
+    patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
+    // One package per number, as when adding.
+    const other = await findByTracking(c.env.DB, patch.tracking_number);
+    if (other && other.id !== c.req.param("id")) {
+      return c.json({ error: `You're already tracking that number as "${other.title}".`, shipment: other }, 409);
+    }
+  }
   // "other" (or no carrier) stops tracking; a real carrier clears the other carrier's name.
   if (patch.carrier === "other" || patch.carrier === "") patch.carrier = null;
   if (patch.carrier !== undefined && patch.carrier !== null) {
