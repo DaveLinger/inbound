@@ -26,6 +26,11 @@ final class AppModel {
     var showingAdd = false
     /// A package a widget was tapped for; the Packages screen opens it.
     var openPackage: String?
+    /// A copied tracking number, offered as a new package (identified by the clipboard's change count).
+    struct ClipboardOffer: Identifiable { var change: Int; var id: Int { change } }
+    var clipboardOffer: ClipboardOffer?
+    /// A number for the Add sheet to start with.
+    var addPrefill: String?
 
     var isConfigured: Bool { hasPassword && URL(string: serverURL) != nil }
     /// Signed in, but the server hasn't answered once since launch: show sign-in instead of empty lists.

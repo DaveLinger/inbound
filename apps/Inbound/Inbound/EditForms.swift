@@ -72,6 +72,9 @@ struct AddPackageView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Add", action: save).disabled(!canSave) }
             }
+            .onAppear {
+                if let n = model.addPrefill { number = n; model.addPrefill = nil }
+            }
             // Ask the server which carrier the number belongs to, a beat after typing stops.
             .task(id: number) {
                 let n = number.trimmingCharacters(in: .whitespaces)

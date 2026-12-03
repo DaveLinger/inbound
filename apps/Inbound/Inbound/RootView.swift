@@ -30,6 +30,7 @@ struct RootView: View {
             // Carrier pages keep being checked after the window closes.
             web.startLoop(model)
             #else
+            await ClipboardCheck.run(model)
             await web.runIfDue(model)
             #endif
             while !Task.isCancelled {
@@ -49,6 +50,9 @@ struct RootView: View {
             if now == .active, model.isConfigured {
                 Task {
                     await model.load()
+                    #if os(iOS)
+                    await ClipboardCheck.run(model)
+                    #endif
                     await amazon.runIfDue(model)
                     #if os(iOS)
                     await web.runIfDue(model)
@@ -90,6 +94,15 @@ struct MainTabs: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .onChange(of: model.openPackage) { _, id in if id != nil { tab = "packages" } }
+        #if os(iOS)
+        .alert("Add the tracking number you copied?", isPresented: Binding(get: { model.clipboardOffer != nil }, set: { if !$0 { model.clipboardOffer = nil } })) {
+            Button("Add") {
+                tab = "packages"
+                Task { await ClipboardCheck.add(model) }
+            }
+            Button("Not Now", role: .cancel) {}
+        }
+        #endif
     }
 }
 
