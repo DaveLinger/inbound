@@ -266,12 +266,36 @@ extension View {
     /// `buttons`: how many square toolbar buttons follow the title on the Mac.
     func screenTitle(_ title: String, buttons: Int = 2) -> some View {
         #if os(iOS)
-        navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+        navigationTitle(title).modifier(PhoneTitle())
         #else
         navigationTitle(title).modifier(MacTitle(title: title, buttons: buttons))
         #endif
     }
 }
+
+#if os(iOS)
+/// The tab bar already names the tab, so the top shows the app's mark and name instead.
+/// `title` stays as the back button's label on pushed screens.
+private struct PhoneTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar(removing: .title)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Wordmark(size: 22).fixedSize() }
+                        .sharedBackgroundVisibility(.hidden)
+                }
+        } else {
+            content
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) { Wordmark(size: 20) }
+                }
+        }
+    }
+}
+#endif
 
 #if os(macOS)
 extension EnvironmentValues {
