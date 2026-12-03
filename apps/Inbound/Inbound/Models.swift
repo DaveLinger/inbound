@@ -1,7 +1,7 @@
 import Foundation
 
 /// One package, as `/api/shipments` returns it. Fields the app doesn't use are left out.
-struct Shipment: Codable, Identifiable, Hashable {
+nonisolated struct Shipment: Codable, Identifiable, Hashable {
     let id: String
     var title: String
     var carrier: String?
@@ -38,45 +38,45 @@ struct Shipment: Codable, Identifiable, Hashable {
     }
 }
 
-struct ShipmentItem: Codable, Hashable {
+nonisolated struct ShipmentItem: Codable, Hashable {
     var name: String
     var quantity: Int?
     var imageUrl: String?
     var asin: String?
 }
 
-struct ShipmentEvent: Codable, Hashable {
+nonisolated struct ShipmentEvent: Codable, Hashable {
     var timestamp: String
     var status: String?
     var description: String
     var location: String?
 }
 
-struct SourceEmail: Codable, Hashable {
+nonisolated struct SourceEmail: Codable, Hashable {
     var receivedAt: String
     var fromHeader: String?
     var subject: String?
 }
 
 /// `/api/shipments/:id` is the shipment's own fields plus these two.
-struct ShipmentExtras: Codable {
+nonisolated struct ShipmentExtras: Codable {
     var events: [ShipmentEvent]
     var sourceEmail: SourceEmail?
 }
 
-struct ShipmentDetail {
+nonisolated struct ShipmentDetail {
     var shipment: Shipment
     var events: [ShipmentEvent]
     var sourceEmail: SourceEmail?
 }
 
-struct CarrierGuess: Codable {
+nonisolated struct CarrierGuess: Codable {
     var number: String
     var carriers: [String]
     var verified: String?
 }
 
-enum Carrier {
+nonisolated enum Carrier {
     static let all = ["ups", "fedex", "usps"]
 
     static func name(_ id: String?) -> String? {
@@ -111,7 +111,7 @@ enum Carrier {
     }
 }
 
-extension JSONDecoder {
+nonisolated extension JSONDecoder {
     static let api: JSONDecoder = {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase

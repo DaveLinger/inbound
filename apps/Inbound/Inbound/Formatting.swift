@@ -1,7 +1,7 @@
 import Foundation
 
 /// Date and wording rules, ported from the web UI so both read the same.
-enum Fmt {
+nonisolated enum Fmt {
     private static let isoFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let iso = Date.ISO8601FormatStyle()
 

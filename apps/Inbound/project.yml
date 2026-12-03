@@ -60,6 +60,7 @@ targets:
       # The app's own types and rules, compiled into the widgets too.
       - Inbound/Models.swift
       - Inbound/Formatting.swift
+      - Inbound/Days.swift
       - Inbound/Theme.swift
       - Inbound/APIClient.swift
       - Inbound/Keychain.swift

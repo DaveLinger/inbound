@@ -91,6 +91,8 @@ final class AppModel {
         detailErrors = [:]
         Shared.clearSnapshot()
         WidgetCenter.shared.reloadAllTimelines()
+        indexed = []
+        IntentData.index([])
     }
 
     // MARK: Loading
@@ -109,6 +111,7 @@ final class AppModel {
         do {
             active = try await c.get("/api/shipments")
             shareWithWidgets()
+            shareWithSpotlight()
             if archiveLoaded { archived = try await c.get("/api/shipments?archived=1") }
             lastError = nil
             lastLoaded = .now
@@ -125,6 +128,14 @@ final class AppModel {
         Shared.saveSnapshot(active)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
+    }
+
+    /// Spotlight and Siri's package names, redone only when the list changes.
+    private var indexed: [Shipment] = []
+    private func shareWithSpotlight() {
+        guard indexed != active else { return }
+        indexed = active
+        IntentData.index(active)
     }
 
     func loadArchive() async {

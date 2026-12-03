@@ -38,10 +38,13 @@
 		A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C77B180FB133DBA10F62D01 /* PackageDetail.swift */; };
 		AB676BD469E0ADB5B40BF135 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA12C61D0910738471C8DDE /* Shared.swift */; };
 		AEA7116B17D2C1B1009D5F3D /* HomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B77BAD31503BC877BB700193 /* HomeViews.swift */; };
+		B1EFE5A1F18A09E990083656 /* Days.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873F9801E47A40792695296C /* Days.swift */; };
 		B1F6E158EADD2F604952008D /* InboundWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6038A9FD40C1FA2A73004873 /* InboundWidgets.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B589C98698DE4B352E099098 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9EB059DBBED8B565D710435 /* Intents.swift */; };
 		BAA3C20BDC0B3D9652B65D9A /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCB7C3F68DA3395343D28AC /* RootView.swift */; };
 		C14536F6C7D33F10126C8F46 /* LockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3968587FABEBD2339D11531 /* LockViews.swift */; };
 		C55BEC8820EF3E25307567C5 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA12C61D0910738471C8DDE /* Shared.swift */; };
+		C5EB38D4E95AB225AB82B269 /* Days.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873F9801E47A40792695296C /* Days.swift */; };
 		C60FA6E73FB6E41E1FA3DA8D /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD5CA19D7B58AD4CC0DB3EC4 /* APIClient.swift */; };
 		C6B1471DB0480372F725D8ED /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91639CB379A3821CA8EE307E /* Theme.swift */; };
 		D2A67924822268726F69495B /* NotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 752223AD553F310BCE865295 /* NotificationSettings.swift */; };
@@ -100,6 +103,7 @@
 		752223AD553F310BCE865295 /* NotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettings.swift; sourceTree = "<group>"; };
 		855786A7DAC8848DAB1ADB81 /* ServerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSettings.swift; sourceTree = "<group>"; };
 		861CFAC51D05807D73B816F9 /* PackageIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageIntent.swift; sourceTree = "<group>"; };
+		873F9801E47A40792695296C /* Days.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Days.swift; sourceTree = "<group>"; };
 		892BE7DBC32E6A872BEB63A4 /* AmazonParse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonParse.swift; sourceTree = "<group>"; };
 		8C84E51CF0CC91C0F67FAAA3 /* OpenAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAtLogin.swift; sourceTree = "<group>"; };
 		91639CB379A3821CA8EE307E /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -110,6 +114,7 @@
 		B5A7C6165BFFCACBC50EE91D /* Clipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clipboard.swift; sourceTree = "<group>"; };
 		B6C3504E65B0D04A237E6E0B /* InboundApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboundApp.swift; sourceTree = "<group>"; };
 		B77BAD31503BC877BB700193 /* HomeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViews.swift; sourceTree = "<group>"; };
+		B9EB059DBBED8B565D710435 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		BAC2F08C4518576683B458A3 /* Inbound-macOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Inbound-macOS.entitlements"; sourceTree = "<group>"; };
 		BEE5DE285383E222143F23E8 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		C3628E90EE6923C3E22B4C1E /* Formatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Formatting.swift; sourceTree = "<group>"; };
@@ -187,12 +192,14 @@
 				19A4209890D6454F0E17EB6F /* AppModel.swift */,
 				C910061BAA8C8993351E8B9B /* Assets.xcassets */,
 				B5A7C6165BFFCACBC50EE91D /* Clipboard.swift */,
+				873F9801E47A40792695296C /* Days.swift */,
 				15472323D54A70608AD2BAC5 /* DebugScreen.swift */,
 				3E844652763CDDB1AEE53CBE /* EditForms.swift */,
 				C3628E90EE6923C3E22B4C1E /* Formatting.swift */,
 				2974ADFEA194855C28CA7067 /* Inbound-iOS.entitlements */,
 				BAC2F08C4518576683B458A3 /* Inbound-macOS.entitlements */,
 				B6C3504E65B0D04A237E6E0B /* InboundApp.swift */,
+				B9EB059DBBED8B565D710435 /* Intents.swift */,
 				26DD53CDA2FC79C0E11D7830 /* Keychain.swift */,
 				D68D5C39BB3B3B12BFBE8516 /* ListScreens.swift */,
 				BEE5DE285383E222143F23E8 /* Models.swift */,
@@ -339,6 +346,7 @@
 				9C7DDBCE259F4BFB638D16C2 /* APIClient.swift in Sources */,
 				6C3311BCBDBA935AD67E719A /* Brand.swift in Sources */,
 				FB15E460281FB8AAFEEAA47D /* Data.swift in Sources */,
+				C5EB38D4E95AB225AB82B269 /* Days.swift in Sources */,
 				941C8566FE581FC73CD5E3F6 /* Formatting.swift in Sources */,
 				AEA7116B17D2C1B1009D5F3D /* HomeViews.swift in Sources */,
 				FCBA530C011B0D550C723B0D /* Keychain.swift in Sources */,
@@ -372,10 +380,12 @@
 				3C36CE9A773C49FBE223C552 /* Brand.swift in Sources */,
 				4EC5C3E0FDDE7398047ABF1E /* CarrierWeb.swift in Sources */,
 				97108D1B727DD6EAB0424BAD /* Clipboard.swift in Sources */,
+				B1EFE5A1F18A09E990083656 /* Days.swift in Sources */,
 				8E744F99672881D6D7F1039F /* DebugScreen.swift in Sources */,
 				43187E7287FBA9686E387F37 /* EditForms.swift in Sources */,
 				62AF1B02F0AE73EA86D4C968 /* Formatting.swift in Sources */,
 				317A3AEF8BC580139205B802 /* InboundApp.swift in Sources */,
+				B589C98698DE4B352E099098 /* Intents.swift in Sources */,
 				399DEFA08BD00D63C9C7CDC2 /* Keychain.swift in Sources */,
 				517AE624DF85D94FC4EABAEB /* ListScreens.swift in Sources */,
 				253AC9912AAFEF18B7D245BB /* Models.swift in Sources */,
