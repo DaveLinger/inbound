@@ -4,7 +4,7 @@
 //   POST /v1/register  { token, sandbox }  ->  { handle }
 //     Called by the app. The handle is the device token sealed with HANDLE_KEY (AES-GCM):
 //     servers never see raw device tokens and can only reach devices whose app gave them a handle.
-//   POST /v1/send      { handle, title, body, threadId?, collapseId?, data? }  ->  { ok } | 410 { gone }
+//   POST /v1/send      { handle, title, body, threadId?, collapseId?, category?, data? }  ->  { ok } | 410 { gone }
 //     Called by an Inbound server. 410 means the app was deleted or turned notifications off.
 //
 // Nothing is stored here.
@@ -74,6 +74,9 @@ async function send(b: Record<string, unknown>, env: Env): Promise<Response> {
   const aps: Record<string, unknown> = { alert: { title, ...(text ? { body: text } : {}) }, sound: "default" };
   const threadId = str("threadId", 64);
   if (threadId) aps["thread-id"] = threadId;
+  // The app's notification buttons ("delivered" → Archive, "package" → Open).
+  const category = str("category", 32);
+  if (category && /^[a-z_]+$/i.test(category)) aps.category = category;
   const data = b.data && typeof b.data === "object" && !Array.isArray(b.data) ? (b.data as Record<string, unknown>) : {};
   const payload = JSON.stringify({ ...data, aps });
   if (payload.length > 4000) return json({ error: "notification too large" }, 400);

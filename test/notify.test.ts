@@ -73,6 +73,16 @@ test("one package: its title and what happened", () => {
   assert.equal(compose([d], prefs(), NOW)[0]!.body, "Now arriving Saturday (was tomorrow)");
 });
 
+test("buttons: Archive on delivered, Open on other package news, none on summaries", () => {
+  const was = { status: "in_transit", eta_date: null };
+  const one = (status: string) => compose([detect(ship({ status: status as never }), was)!], prefs(), NOW)[0]!.category;
+  assert.equal(one("delivered"), "delivered");
+  assert.equal(one("out_for_delivery"), "package");
+  assert.equal(one("exception"), "package");
+  const two = ["a", "b"].map((id) => detect(ship({ id, status: "delivered" }), was)!);
+  assert.equal(compose(two, prefs(), NOW)[0]!.category, undefined);
+});
+
 test("combine: one summary, problems still on their own", () => {
   const ofd = (id: string, title: string) => detect(ship({ id, title, status: "out_for_delivery" }), { status: "in_transit", eta_date: null })!;
   const three = [ofd("a", "Magna-Tiles"), ofd("b", "Screwdrivers"), ofd("c", "Slippers")];

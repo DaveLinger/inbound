@@ -191,6 +191,7 @@ final class Push {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        NotificationButtons.register()
         BackgroundRefresh.register()
         return true
     }
@@ -206,15 +207,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Tapping a package's notification opens that package.
     /// The system calls this on the main thread and expects the handler back there.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let id = response.notification.request.content.userInfo["shipmentId"] as? String
-        MainActor.assumeIsolated { if let id { AppModel.shared.openPackage = id } }
-        completionHandler()
+        NotificationButtons.handle(response, completionHandler)
     }
 }
 #else
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        NotificationButtons.register()
     }
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Push.shared.didRegister(deviceToken)
@@ -228,9 +228,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Tapping a package's notification opens that package.
     /// The system calls this on the main thread and expects the handler back there.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let id = response.notification.request.content.userInfo["shipmentId"] as? String
-        MainActor.assumeIsolated { if let id { AppModel.shared.openPackage = id } }
-        completionHandler()
+        NotificationButtons.handle(response, completionHandler)
     }
 }
 #endif
+
+// MARK: Notification buttons
+
+/// Buttons under a package's notification, by the category the server sends: a delivered package
+/// can be archived from there; any other news about a package offers to open it.
+enum NotificationButtons {
+    static let archive = "archive"
+    static let open = "open"
+
+    static func register() {
+        let archiveAction = UNNotificationAction(identifier: archive, title: "Archive", options: [],
+                                                 icon: UNNotificationActionIcon(systemImageName: "archivebox"))
+        let openAction = UNNotificationAction(identifier: open, title: "Open", options: [.foreground],
+                                              icon: UNNotificationActionIcon(systemImageName: "shippingbox"))
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "delivered", actions: [archiveAction], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "package", actions: [openAction], intentIdentifiers: []),
+        ])
+    }
+
+    /// Called on the main thread. Archive runs in the background (the app may not be on screen)
+    /// and reports back once the server has it; a tap or Open shows the package.
+    nonisolated static func handle(_ response: UNNotificationResponse, _ completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.content.userInfo["shipmentId"] as? String
+        let action = response.actionIdentifier
+        nonisolated(unsafe) let done = completionHandler
+        MainActor.assumeIsolated {
+            guard let id else { return done() }
+            if action == archive {
+                Task {
+                    await AppModel.shared.archive(id)
+                    done()
+                }
+            } else {
+                AppModel.shared.openPackage = id
+                done()
+            }
+        }
+    }
+}

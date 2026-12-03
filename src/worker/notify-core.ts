@@ -34,6 +34,8 @@ export interface Message {
   body: string;
   threadId: string;
   collapseId?: string;
+  /** Which buttons the app shows: "delivered" (Archive) or "package" (Open). */
+  category?: "delivered" | "package";
   data?: Record<string, string>;
 }
 
@@ -213,6 +215,7 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
     threadId: e.shipmentId ?? e.kind,
     // A newer notification about the same package replaces the older one.
     collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind,
+    category: e.shipmentId ? (e.kind === "delivered" ? "delivered" : "package") : undefined,
     data: e.shipmentId ? { shipmentId: e.shipmentId } : undefined,
   };
 }
