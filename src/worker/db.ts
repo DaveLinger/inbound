@@ -148,21 +148,24 @@ export async function findByTracking(db: D1Database, trackingNumber: string): Pr
  * Number-less entries matched by order number. One Amazon order can ship in several boxes, each
  * with its own shipmentId: an email naming a shipmentId matches the entry with that id, or an
  * entry that has none yet (from the "Ordered" email), but never a different shipment of the order.
+ * A store's number-less email ("Your package has been delivered") with no shipmentId also matches
+ * a package we already track by number.
  */
 export async function findByOrderNumber(db: D1Database, orderNumber: string, shipmentId?: string): Promise<Shipment | null> {
   const all = (
     await db
-      .prepare("SELECT * FROM shipments WHERE order_number = ? AND tracking_number IS NULL ORDER BY created_at")
+      .prepare("SELECT * FROM shipments WHERE order_number = ? ORDER BY created_at")
       .bind(orderNumber)
       .all<Shipment>()
   ).results;
+  const untracked = all.filter((r) => !r.tracking_number);
   // The same shipmentId is the same box even once archived (a late or hand-forwarded email);
   // looser matches only consider packages still in the list.
-  const exact = shipmentId ? all.find((r) => amazonShipmentId(r.carrier_url) === shipmentId) : undefined;
+  const exact = shipmentId ? untracked.find((r) => amazonShipmentId(r.carrier_url) === shipmentId) : undefined;
   if (exact) return exact;
-  const rows = all.filter((r) => !r.archived_at);
-  if (!shipmentId) return rows[0] ?? null;
-  return rows.find((r) => !amazonShipmentId(r.carrier_url)) ?? null;
+  const rows = untracked.filter((r) => !r.archived_at);
+  if (shipmentId) return rows.find((r) => !amazonShipmentId(r.carrier_url)) ?? null;
+  return rows[0] ?? all.find((r) => !r.archived_at) ?? null;
 }
 
 /**
@@ -508,6 +511,8 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: Pars
            eta_source = CASE WHEN ? IS NOT NULL AND (eta_source IS NULL OR eta_source != 'carrier') THEN 'email' ELSE eta_source END,
            title = CASE WHEN title = merchant OR title = tracking_number THEN COALESCE(?, title) ELSE title END,
            merchant = COALESCE(merchant, ?),
+           order_number = COALESCE(order_number, ?),
+           delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?) ELSE delivered_at END,
            source_email_id = COALESCE(source_email_id, ?),
            carrier_url = CASE WHEN ? IS NOT NULL AND (carrier_url IS NULL OR carrier_url LIKE '%amazon.com%') THEN ? ELSE carrier_url END,
            updated_at = ?
@@ -522,6 +527,9 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: Pars
         p.etaDate ?? null,
         p.title ?? null,
         p.merchant ?? null,
+        p.orderNumber ?? null,
+        p.status ?? null,
+        ts,
         emailId,
         p.trackUrl ?? null,
         p.trackUrl ?? null,
