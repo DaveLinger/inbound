@@ -135,9 +135,11 @@ final class CarrierWebChecker {
 enum BackgroundRefresh {
     static let id = "dev.linger.inbound.refresh"
 
-    /// Must run before the app finishes launching.
+    /// Must run before the app finishes launching. The handler is main-actor code (the app's
+    /// default), so iOS has to call it on the main queue: with `using: nil` it runs on a background
+    /// queue and Swift stops the app (the 0.4 TestFlight crash).
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             schedule()
             let work = Task { @MainActor in
@@ -145,7 +147,8 @@ enum BackgroundRefresh {
                 let n = await CarrierWebChecker.shared.run(AppModel.shared, limit: 2)
                 task.setTaskCompleted(success: n >= 0)
             }
-            task.expirationHandler = { work.cancel() }
+            // iOS may call this from any queue; @Sendable keeps it off the main actor (cancel is thread-safe).
+            task.expirationHandler = { @Sendable in work.cancel() }
         }
     }
 
