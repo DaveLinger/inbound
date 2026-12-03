@@ -281,8 +281,8 @@ extension EnvironmentValues {
     @Entry var toggleSidebar: (() -> Void)? = nil
 }
 
-/// macOS 26 tints the system title to suit what's under the toolbar and sometimes picks
-/// near-black on a dark window, so the Mac shows its own title in the label color.
+/// The Mac shows no list title (the sidebar names the tab), only the toolbar buttons. The system
+/// title is removed; the window still uses `title` for its name in Mission Control and menus.
 private struct MacTitle: ViewModifier {
     let title: String
     let buttons: Int
@@ -306,12 +306,13 @@ private struct MacTitle: ViewModifier {
                         }
                     }
                     ToolbarItem(placement: .navigation) {
-                        // Reaches across the column like the system title did, so the column's
+                        // No visible title: the sidebar already says which tab this is. This blank
+                        // reaches across the column like the system title did, so the column's
                         // buttons stay at its right edge. It leaves room for the sidebar button,
                         // the square buttons and, with the sidebar hidden, the window controls.
                         let room = 52 + 35 * CGFloat(buttons) + (sidebarHidden ? 88 : 0)
-                        Text(title).heading(17).foregroundStyle(Color(nsColor: .labelColor)).lineLimit(1)
-                            .frame(width: max(80, columnWidth - room), alignment: .leading)
+                        Color.clear.frame(width: max(80, columnWidth - room), height: 1)
+                            .accessibilityHidden(true)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
