@@ -169,7 +169,7 @@ struct ArchiveList: View {
                 }
             }
             .refreshable { await model.loadArchive() }
-            .screenTitle("Archive")
+            .screenTitle("Archive", buttons: 0)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .task { if !model.archiveLoaded { await model.loadArchive() } }
     }
@@ -263,11 +263,49 @@ enum Pasteboard {
 extension View {
     /// A tab's top-level title. On iPhone it sits large on the same row as the toolbar buttons,
     /// instead of on its own line below them.
-    func screenTitle(_ title: String) -> some View {
+    /// `buttons`: how many square toolbar buttons follow the title on the Mac.
+    func screenTitle(_ title: String, buttons: Int = 2) -> some View {
         #if os(iOS)
         navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
         #else
-        navigationTitle(title)
+        navigationTitle(title).modifier(MacTitle(title: title, buttons: buttons))
         #endif
     }
 }
+
+#if os(macOS)
+extension EnvironmentValues {
+    /// The Mac window's sidebar is collapsed, so the list column sits under the window controls.
+    @Entry var sidebarHidden = false
+}
+
+/// macOS 26 tints the system title to suit what's under the toolbar and sometimes picks
+/// near-black on a dark window, so the Mac shows its own title in the label color.
+private struct MacTitle: ViewModifier {
+    let title: String
+    let buttons: Int
+    @Environment(\.sidebarHidden) private var sidebarHidden
+    @State private var columnWidth: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+                .toolbar(removing: .title)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        // Reaches across the column like the system title did, so the column's
+                        // buttons stay at its right edge. It leaves room for the sidebar button,
+                        // the square buttons and, with the sidebar hidden, the window controls.
+                        let room = 52 + 35 * CGFloat(buttons) + (sidebarHidden ? 88 : 0)
+                        Text(title).heading(17).foregroundStyle(.primary).lineLimit(1)
+                            .frame(width: max(80, columnWidth - room), alignment: .leading)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+        } else {
+            content
+        }
+    }
+}
+#endif

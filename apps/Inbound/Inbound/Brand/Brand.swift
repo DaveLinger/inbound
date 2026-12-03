@@ -129,7 +129,8 @@ struct SquareToolbarItem<Content: View>: ToolbarContent {
                     .font(.system(size: 15, weight: .medium))
                     .frame(width: 34, height: 30)
                     .contentShape(.rect(cornerRadius: 9))
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 9))
+                    // Clear rather than regular glass: regular reads as frosted gray over the dark toolbar.
+                    .glassEffect(.clear.interactive(), in: .rect(cornerRadius: 9))
             }
             .sharedBackgroundVisibility(.hidden)
         } else {

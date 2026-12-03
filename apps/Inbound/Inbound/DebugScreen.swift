@@ -118,11 +118,11 @@ struct DebugList: View {
                     }
                 }
             }
-            .screenTitle("Debug")
+            .screenTitle("Debug", buttons: 1)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .refreshable { await reload() }
             .toolbar {
-                ToolbarItem {
+                SquareToolbarItem {
                     Button { Task { await reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
             }

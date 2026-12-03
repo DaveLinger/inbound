@@ -142,6 +142,7 @@ struct MacRoot: View {
                 .keyboardShortcut("s", modifiers: [.command, .control])
             }
         }
+        .environment(\.sidebarHidden, columns != .all)
         .onChange(of: developerMode) { if !developerMode && section == .debug { section = .packages } }
         .onChange(of: model.showingAdd) { if model.showingAdd { section = .packages } }
         .sheet(isPresented: $model.showingAdd) {
