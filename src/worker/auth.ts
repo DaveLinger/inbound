@@ -2,6 +2,8 @@
 // signs in once on its own page and keeps a cookie. The cookie is an HMAC of a fixed label keyed
 // by the password, so changing APP_PASSWORD signs every browser out.
 
+import { FAVICON, MARK } from "./brand.ts";
+
 const COOKIE = "inbound_session";
 const YEAR = 365 * 86_400;
 
@@ -51,14 +53,6 @@ export function clearedCookie(url: string): string {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
-/** The mark (box and arrow), as in the apps. The arrow follows the text color. */
-const MARK = `<svg class="mark" viewBox="196 160 632 712" aria-hidden="true">
-  <path fill="#926A3C" d="M240 510 350 451 512 530 674 451 784 510 512 641Z"/>
-  <path fill="#E5BE80" d="M220 497 512 636 512 858 220 718Z"/>
-  <path fill="#C48E51" d="M512 636 804 497 804 718 512 858Z"/>
-  <path fill="none" stroke="currentColor" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" d="M512 200V470M397 355 512 470 627 355"/>
-</svg>`;
-
 export function loginPage(error?: string): string {
   return /* html */ `<!doctype html>
 <html lang="en">
@@ -70,6 +64,7 @@ export function loginPage(error?: string): string {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Inbound">
 <title>Sign in · Inbound</title>
+<link rel="icon" href="${FAVICON}">
 <style>
 :root { --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e4e1db; --warn: #b3261e; --arrow: #2a2722; }
 @media (prefers-color-scheme: dark) {

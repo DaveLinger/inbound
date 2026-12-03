@@ -1,4 +1,6 @@
 // Interim web UI until the SwiftUI apps exist. One static page, plain JS.
+import { FAVICON, MARK } from "./brand.ts";
+
 export const PAGE = /* html */ `<!doctype html>
 <html lang="en">
 <head>
@@ -9,6 +11,7 @@ export const PAGE = /* html */ `<!doctype html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Inbound">
 <title>Inbound</title>
+<link rel="icon" href="${FAVICON}">
 <style>
 :root {
   --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e4e1db;
@@ -32,7 +35,8 @@ form.signout { margin: 28px 0 8px; }
 form.signout button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
-header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: -0.01em; }
+header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: -0.01em; display: flex; align-items: center; gap: 0.32em; }
+header h1 .mark { height: 1.15em; width: auto; flex: none; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 10px; font: inherit; cursor: pointer; }
 .seg button.on { background: var(--panel); color: var(--ink); font-weight: 600; }
@@ -284,7 +288,7 @@ h3.sect { margin: 22px 0 10px; font-size: 12px; font-weight: 700; letter-spacing
 <body>
 <header>
   <button id="back" class="back" aria-label="Back">‹ <span>Packages</span></button>
-  <h1>Inbound</h1>
+  <h1>${MARK}<span>Inbound</span></h1>
   <div class="seg" id="dir">
     <button data-v="all" class="on">All</button><button data-v="inbound">In</button><button data-v="outbound">Out</button>
   </div>
