@@ -28,6 +28,8 @@ export const PAGE = /* html */ `<!doctype html>
   }
 }
 * { box-sizing: border-box; }
+form.signout { margin: 28px 0 8px; }
+form.signout button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: -0.01em; }
@@ -302,6 +304,8 @@ let shipments = [], selected = null, dir = "all", view = "list", editing = false
 async function api(path, opts = {}) {
   // location.origin never carries user:pass, which fetch() rejects in relative URLs.
   const r = await fetch(location.origin + path, { headers: { "content-type": "application/json" }, credentials: "same-origin", ...opts });
+  // Signed out (the password changed, or the cookie was cleared): back to the sign-in page.
+  if (r.status === 401) { location.href = "/login"; throw new Error("Signed out"); }
   if (r.status === 204) return null;
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error || r.statusText);
@@ -800,7 +804,8 @@ async function showEmails() {
     let extra = "";
     try { const p = JSON.parse(r.parse_result || "null"); if (p && p.verification) extra = "<br><b>Gmail code: " + esc(p.verification.code || "?") + "</b>" + (p.verification.link ? ' · <a target="_blank" rel="noopener" href="' + esc(p.verification.link) + '">confirm link</a>' : ""); else if (p && p.shipments) extra = "<br>" + p.shipments.map((x) => esc((x.title || "?") + " " + (x.trackingNumber || ""))).join("<br>"); } catch {}
     return "<tr><td>" + esc(new Date(r.received_at).toLocaleString()) + "</td><td>" + esc(r.from_header) + "<br>" + esc(r.subject) + "</td><td>" + esc(r.outcome) + " <span class=\\"muted\\">" + esc(r.parse_kind || "") + "</span>" + extra + "</td></tr>";
-  }).join("") + "</table>";
+  }).join("") + "</table>" +
+    '<form class="signout" method="post" action="/logout"><button type="submit">Sign out of this browser</button></form>';
 }
 
 

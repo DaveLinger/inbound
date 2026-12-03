@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { basicAuth } from "hono/basic-auth";
 import { detectCarriers, normalizeTrackingNumber, type CarrierId } from "../carriers/index.ts";
 import { passesChecksum } from "../carriers/checksum.ts";
 import {
@@ -34,6 +33,7 @@ import { parseClientUpdate } from "./client-update.ts";
 import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
+import { clearedCookie, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
 import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
 import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
@@ -44,13 +44,38 @@ export const app = new Hono<{ Bindings: Env }>();
 
 app.get("/health", (c) => c.text("ok"));
 
-// Everything else needs the app password (any username).
+// The web page's own sign-in. The apps never come here: they send the password on every request.
+app.get("/login", async (c) => {
+  if (c.env.APP_PASSWORD && (await isSignedIn(c.req.raw, c.env.APP_PASSWORD))) return c.redirect("/");
+  return c.html(loginPage(), 200, { "Cache-Control": "no-store" });
+});
+
+app.post("/login", async (c) => {
+  if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
+  const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+  const given = typeof form.password === "string" ? form.password : "";
+  if (!passwordMatches(given, c.env.APP_PASSWORD)) {
+    // A moment's pause makes guessing slow.
+    await new Promise((r) => setTimeout(r, 600));
+    return c.html(loginPage("That password didn't work."), 401, { "Cache-Control": "no-store" });
+  }
+  c.header("Set-Cookie", await sessionCookie(c.env.APP_PASSWORD, c.req.url));
+  return c.redirect("/", 303);
+});
+
+app.post("/logout", (c) => {
+  c.header("Set-Cookie", clearedCookie(c.req.url));
+  return c.redirect("/login", 303);
+});
+
+// Everything else needs the app password: basic auth (any username) or the web page's cookie.
 app.use("*", async (c, next) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
-  return basicAuth({
-    verifyUser: (_user, pass) => pass === c.env.APP_PASSWORD,
-    realm: "Inbound",
-  })(c, next);
+  if (await isSignedIn(c.req.raw, c.env.APP_PASSWORD)) return next();
+  // A browser opening a page goes to the sign-in page; API callers get a plain 401 (no
+  // WWW-Authenticate, so a browser never shows its own password prompt).
+  if (c.req.method === "GET" && !c.req.path.startsWith("/api/")) return c.redirect("/login");
+  return c.json({ error: "Sign in first" }, 401);
 });
 
 // no-cache: always revalidate, so a deploy shows up on the next load.

@@ -183,7 +183,8 @@ inbound/
 │   │   └── deliveries-import.ts  # Junecloud Deliveries export → rows
 │   ├── worker/
 │   │   ├── index.ts       # fetch · email · scheduled entry points
-│   │   ├── api.ts         # REST API (Hono), basic auth
+│   │   ├── api.ts         # REST API (Hono): basic auth for the apps, a cookie for the web page
+│   │   ├── auth.ts        # the web sign-in page and its session cookie
 │   │   ├── email.ts       # intake: sender check, parse, create or update
 │   │   ├── poll.ts        # carrier first, 17TRACK fallback, one-time lookups
 │   │   ├── cadence.ts     # how often to poll, by status and ETA
