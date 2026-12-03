@@ -5,7 +5,7 @@ import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/type
 import type { ImportRow } from "../ingest/deliveries-import.ts";
 import { amazonShipmentId, type Category, type Direction, type ParsedShipment } from "../ingest/parse.ts";
 import type { ClientUpdate } from "./client-update.ts";
-import { webTrackUrl } from "../carriers/web-read.ts";
+import { tidyScan, webTrackUrl } from "../carriers/web-read.ts";
 import { needsPageRead, webCheckDue } from "./cadence.ts";
 
 export interface Shipment {
@@ -130,8 +130,8 @@ export async function dashboardStats(db: D1Database) {
          FROM events e JOIN shipments s ON s.id = e.shipment_id
         WHERE s.archived_at IS NULL ORDER BY julianday(e.timestamp) DESC LIMIT 7`,
     )
-    .all();
-  return { recent: results };
+    .all<{ description: string }>();
+  return { recent: results.map((e) => ({ ...e, description: tidyScan(e.description) })) };
 }
 
 /** Which bucket a package counts under in charts: its carrier, Amazon (no carrier number), or other. */
@@ -297,8 +297,32 @@ export async function getEvents(db: D1Database, shipmentId: string, tz = "Americ
     .prepare("SELECT * FROM events WHERE shipment_id = ? ORDER BY timestamp DESC")
     .bind(shipmentId)
     .all<EventRow>();
-  // Newest first by the actual moment: the stored text mixes zoneless carrier times with UTC.
-  return results.map((e) => ({ e, ms: eventMs(e.timestamp, tz) })).sort((a, b) => b.ms - a.ms).map((x) => x.e);
+  return tidyHistory(results, tz);
+}
+
+/** An email saying what a scan already said, within this long of it, is left out of the history. */
+const EMAIL_ECHO_MS = 12 * 3600_000;
+
+/**
+ * The history as shown: newest first by the actual moment (the stored text mixes zoneless carrier
+ * times with UTC), carrier wording tidied, a scan read twice shown once, and an email's "Out for
+ * delivery" left out when a carrier scan already said so around the same time.
+ */
+export function tidyHistory<T extends { timestamp: string; status: string; description: string; source: string }>(rows: T[], tz: string): T[] {
+  const list = rows
+    .map((e) => ({ e: { ...e, description: tidyScan(e.description) }, ms: eventMs(e.timestamp, tz) }))
+    .sort((a, b) => b.ms - a.ms);
+  const seen = new Set<string>();
+  const scans = list.filter((x) => x.e.source !== "email");
+  return list
+    .filter((x) => {
+      const key = `${x.ms}|${x.e.description.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      if (x.e.source !== "email") return true;
+      return !scans.some((c) => c.e.status === x.e.status && Math.abs(c.ms - x.ms) <= EMAIL_ECHO_MS);
+    })
+    .map((x) => x.e);
 }
 
 export interface NewShipment {

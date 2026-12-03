@@ -120,6 +120,19 @@ export function readWebPage(carrier: CarrierId, trackingNumber: string, page: We
   return readUspsPage(trackingNumber, page);
 }
 
+/**
+ * ups.com puts its milestone in front of the scan: "Out for Delivery, Out For Delivery Today",
+ * "On the Way, Loaded on Delivery Vehicle". The scan alone is what the API says and reads better.
+ */
+export function tidyScan(text: string): string {
+  const m = /^(on the way|out for delivery|delivered|label created|shipped|we have your package|in transit|preparing for delivery|delivery attempted|returned|exception)\s*,\s*(.+)$/i.exec(text.trim());
+  if (!m) return text;
+  const [, milestone, rest] = m as unknown as [string, string, string];
+  // Off when the scan repeats it, or it only says the box is moving; "Delivered, Front Door" keeps it.
+  const generic = /^(on the way|in transit)$/i.test(milestone);
+  return generic || rest.toLowerCase().includes(milestone.toLowerCase()) ? rest.trim() : text;
+}
+
 // MARK: UPS and FedEx
 
 /** "12/01/2026 6:29 P.M." or "Monday, 11/30/26 1:36 PM" → local time with no offset. */
@@ -197,11 +210,11 @@ function build(
   const events: TrackingEvent[] = [];
   for (const s of steps) {
     const ts = parseDate(s.date);
-    const description = clean(s.detail) || clean(s.status);
+    const scan = clean(s.detail) || clean(s.status);
     if (!ts) continue;
     // A milestone label ("Out for Delivery") can say more than the scan text ("Out For Delivery Today").
-    const status = map(description) === "in_transit" && clean(s.status) ? map(clean(s.status)) : map(description);
-    events.push({ timestamp: ts, status, description, location: clean(s.location) || undefined });
+    const status = map(scan) === "in_transit" && clean(s.status) ? map(clean(s.status)) : map(scan);
+    events.push({ timestamp: ts, status, description: tidyScan(scan), location: clean(s.location) || undefined });
   }
   if (!events.length) return { error: "unreadable" };
   events.sort((a, b) => b.timestamp.localeCompare(a.timestamp));

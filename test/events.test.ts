@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canMerge, eventMs } from "../src/worker/db.ts";
+import { canMerge, eventMs, tidyHistory } from "../src/worker/db.ts";
+import { tidyScan } from "../src/carriers/web-read.ts";
 
 test("zoneless carrier times sort against UTC ones", () => {
   const tz = "America/New_York";
@@ -35,4 +36,31 @@ test("an Amazon box merges into the carrier's package only from a one-box page",
   assert.equal(canMerge({ carrier_url: box, tracking_number: null }, { ...fresh, archived_at: "2026-01-01T00:00:00Z" }), false);
   assert.equal(canMerge({ carrier_url: box, tracking_number: null }, { ...fresh, created_at: "2025-01-01T00:00:00Z" }), false);
   assert.equal(canMerge({ carrier_url: box, tracking_number: null }, { ...fresh, direction: "outbound" }), false);
+});
+
+test("ups.com's milestone prefix comes off the scan text", () => {
+  assert.equal(tidyScan("Out for Delivery, Out For Delivery Today"), "Out For Delivery Today");
+  assert.equal(tidyScan("On the Way, Loaded on Delivery Vehicle"), "Loaded on Delivery Vehicle");
+  assert.equal(tidyScan("Processing at UPS Facility"), "Processing at UPS Facility");
+  // A comma that isn't a milestone stays.
+  assert.equal(tidyScan("Delivered, DELIVERED"), "DELIVERED");
+  // The milestone is the news there: kept.
+  assert.equal(tidyScan("Delivered, Front Door"), "Delivered, Front Door");
+  assert.equal(tidyScan("Arrived at Facility, Hodgkins"), "Arrived at Facility, Hodgkins");
+});
+
+test("history: an email repeating a scan is left out, a scan read twice shows once", () => {
+  const tz = "America/New_York";
+  const row = (timestamp: string, status: string, description: string, source = "carrier") => ({ timestamp, status, description, source });
+  const shown = tidyHistory([
+    row("2026-12-03T07:03:29-05:00", "out_for_delivery", "On the Way, Loaded on Delivery Vehicle"),
+    row("2026-12-03T09:21:58-05:00", "out_for_delivery", "Out for Delivery, Out For Delivery Today"),
+    row("2026-12-03T09:21:58-05:00", "out_for_delivery", "Out For Delivery Today"),
+    row("2026-12-03T14:27:18.005Z", "out_for_delivery", "Out for delivery", "email"),
+    row("2026-12-03T06:57:35-05:00", "in_transit", "Processing at UPS Facility"),
+  ], tz).map((e) => e.description);
+  assert.deepEqual(shown, ["Out For Delivery Today", "Loaded on Delivery Vehicle", "Processing at UPS Facility"]);
+  // An email with no scan to match stays.
+  const alone = tidyHistory([row("2026-12-03T00:17:11Z", "delivered", "Delivered", "email"), row("2026-12-02T10:00:00-05:00", "in_transit", "Departed")], tz);
+  assert.equal(alone.length, 2);
 });
