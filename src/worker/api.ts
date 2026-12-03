@@ -65,7 +65,7 @@ app.get("/api/shipments/:id", async (c) => {
   if (!s) return c.json({ error: "not found" }, 404);
   // Imported history is looked up once, when first opened, never on a schedule.
   if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, s.id))!;
-  return c.json({ ...s, events: await getEvents(c.env.DB, s.id), source_email: await getSourceEmail(c.env.DB, s.source_email_id) });
+  return c.json({ ...s, events: await getEvents(c.env.DB, s.id, c.env.TIMEZONE), source_email: await getSourceEmail(c.env.DB, s.source_email_id) });
 });
 
 // Live carrier hint for the add form: candidates by number shape, and which one

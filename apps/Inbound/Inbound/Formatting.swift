@@ -5,10 +5,18 @@ enum Fmt {
     private static let isoFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let iso = Date.ISO8601FormatStyle()
 
-    /// Server timestamps come as "…Z", "….000Z" or "…-05:00".
+    /// USPS scan times have no zone ("2026-12-03T07:45:00"): read as this device's local time.
+    private static let localTime: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return f
+    }()
+
+    /// Server timestamps come as "…Z", "….000Z", "…-05:00", or a carrier's zoneless local time.
     static func instant(_ s: String?) -> Date? {
         guard let s, !s.isEmpty else { return nil }
-        return (try? isoFrac.parse(s)) ?? (try? iso.parse(s))
+        return (try? isoFrac.parse(s)) ?? (try? iso.parse(s)) ?? localTime.date(from: s.count == 16 ? s + ":00" : String(s.prefix(19)))
     }
 
     /// A "YYYY-MM-DD" date at local midnight.

@@ -64,6 +64,39 @@ export interface EventRow {
 
 const now = () => new Date().toISOString();
 
+/** How far along each status is, so an email can't move a package back. */
+const STAGE: Record<ShipmentStatus, number> = { unknown: 0, label_created: 1, in_transit: 2, exception: 2, out_for_delivery: 3, delivered: 4 };
+
+/** History wording for an email that gave a status but no words of its own. */
+const STATUS_WORDS: Record<ShipmentStatus, string> = {
+  unknown: "Update",
+  label_created: "Label created",
+  in_transit: "In transit",
+  exception: "Delivery problem",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+};
+
+/**
+ * An event time in milliseconds. USPS sends the scan's local time with no zone; it's read in `tz`
+ * so it sorts against times that carry one (email and device updates are UTC).
+ */
+export function eventMs(ts: string, tz: string): number {
+  if (/T.*([zZ]|[+-]\d\d:?\d\d)$/.test(ts)) return Date.parse(ts);
+  const asUtc = Date.parse(ts + "Z");
+  if (Number.isNaN(asUtc)) return 0;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    }).formatToParts(new Date(asUtc));
+    const n = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0);
+    const offset = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - asUtc;
+    return asUtc - offset;
+  } catch {
+    return asUtc;
+  }
+}
+
 export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
   // started_at: the first real carrier scan (not just "label created"), for the progress fill.
   const sql = opts.archived
@@ -242,12 +275,13 @@ export async function setAggregator(db: D1Database, id: string, aggregator: stri
   await db.prepare("UPDATE shipments SET aggregator = ?, updated_at = ? WHERE id = ?").bind(aggregator, now(), id).run();
 }
 
-export async function getEvents(db: D1Database, shipmentId: string): Promise<EventRow[]> {
+export async function getEvents(db: D1Database, shipmentId: string, tz = "America/New_York"): Promise<EventRow[]> {
   const { results } = await db
     .prepare("SELECT * FROM events WHERE shipment_id = ? ORDER BY timestamp DESC")
     .bind(shipmentId)
     .all<EventRow>();
-  return results;
+  // Newest first by the actual moment: the stored text mixes zoneless carrier times with UTC.
+  return results.map((e) => ({ e, ms: eventMs(e.timestamp, tz) })).sort((a, b) => b.ms - a.ms).map((x) => x.e);
 }
 
 export interface NewShipment {
@@ -502,8 +536,9 @@ export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment
 /** Adds an email-sourced status update to an existing shipment. */
 export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: ParsedShipment, emailId: string) {
   const ts = now();
-  // Never move a package back: "label created" only fills in when nothing better is known.
-  const behind = parsed.status === "label_created" && s.status !== "unknown" && s.status !== "label_created";
+  // Never move a package back: an email (often hours old, like a daily digest) can't undo a later
+  // scan. A problem can be reported at any point before delivery.
+  const behind = !!parsed.status && parsed.status !== "exception" && STAGE[parsed.status] < STAGE[s.status];
   const p = behind ? { ...parsed, status: undefined, statusText: undefined } : parsed;
   const stmts = [
     db
@@ -541,14 +576,15 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: Pars
         s.id,
       ),
   ];
-  if (p.status) {
+  // A history line only when the email says something: its own words, or a status that's news.
+  if (p.status && (p.statusText || p.status !== s.status)) {
     stmts.push(
       db
         .prepare(
           `INSERT OR IGNORE INTO events (shipment_id, timestamp, status, description, location, carrier_code, source)
            VALUES (?,?,?,?,NULL,?, 'email')`,
         )
-        .bind(s.id, ts, p.status, p.statusText ?? p.status, emailId),
+        .bind(s.id, ts, p.status, p.statusText ?? STATUS_WORDS[p.status], emailId),
     );
   }
   await db.batch(stmts);
