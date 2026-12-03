@@ -656,13 +656,19 @@ export interface EmailLog {
   parseKind?: string;
   parseResult?: unknown;
   outcome: string;
+  messageId?: string;
+}
+
+/** Already read this email (same Message-ID)? */
+export async function emailSeen(db: D1Database, messageId: string): Promise<boolean> {
+  return !!(await db.prepare("SELECT 1 FROM emails WHERE message_id = ? LIMIT 1").bind(messageId).first());
 }
 
 export async function logEmail(db: D1Database, e: EmailLog) {
   await db
     .prepare(
-      `INSERT INTO emails (id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO emails (id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome, message_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       e.id,
@@ -674,6 +680,7 @@ export async function logEmail(db: D1Database, e: EmailLog) {
       e.parseKind ?? null,
       e.parseResult === undefined ? null : JSON.stringify(e.parseResult),
       e.outcome,
+      e.messageId ?? null,
     )
     .run();
 }
@@ -881,6 +888,11 @@ export async function setClientState(db: D1Database, key: string, value: string,
     )
     .bind(key, value, detail, now())
     .run();
+}
+
+/** A tracking service is working again: only writes when it had been flagged. */
+export async function clearServiceProblem(db: D1Database, key: string) {
+  await db.prepare("UPDATE client_state SET value = 'ok', detail = NULL, updated_at = ? WHERE key = ? AND value != 'ok'").bind(now(), key).run();
 }
 
 export async function getClientState(db: D1Database, key: string) {

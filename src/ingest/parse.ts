@@ -13,6 +13,8 @@ export interface InboundEmail {
   text: string;
   html: string;
   receivedAt: Date;
+  /** The Message-ID header, without angle brackets; spots the same email arriving twice. */
+  messageId?: string;
 }
 
 export type Direction = "inbound" | "outbound";

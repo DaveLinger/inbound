@@ -17,7 +17,7 @@ export const PAGE = /* html */ `<!doctype html>
   --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6862; --line: #e4e1db;
   --ups: #7a4a1e; --ups-bg: #f5ece2; --fedex: #4d148c; --fedex-bg: #efe7fa;
   --usps: #1f4f9c; --usps-bg: #e6eefb; --out: #2f7d4f; --out-bg: #e5f4ea; --other: #4a4842; --other-bg: #efede8;
-  --ok: #2f7d4f; --warn: #b3261e; --accent: #1d1c1a;
+  --ok: #2f7d4f; --warn: #b3261e; --caution: #94600a; --accent: #1d1c1a;
   /* Chart marks only: carrier hues re-stepped to pass the dataviz palette checks. */
   --k-amazon: #14907f; --k-fedex: #7b3fd0; --k-ups: #b06a1f; --k-usps: #2f72d6; --k-other: #b8b4ac;
 }
@@ -26,7 +26,7 @@ export const PAGE = /* html */ `<!doctype html>
     --bg: #141312; --panel: #1e1d1b; --ink: #f1efea; --muted: #a29e96; --line: #2f2d2a;
     --ups: #d9a877; --ups-bg: #33251a; --fedex: #b99cf0; --fedex-bg: #2a1f40;
     --usps: #8fb4f2; --usps-bg: #18243a; --out: #7fd3a0; --out-bg: #16301f; --other: #c9c5bd; --other-bg: #262422;
-    --ok: #6fcf97; --warn: #ff8a80; --accent: #f1efea;
+    --ok: #6fcf97; --warn: #ff8a80; --caution: #f0b85a; --accent: #f1efea;
     --k-amazon: #1fab98; --k-fedex: #9a6fe8; --k-ups: #c0812f; --k-usps: #3f8ae6; --k-other: #5d5a54;
   }
 }
@@ -150,6 +150,16 @@ dl.facts .src { display: block; overflow: hidden; text-overflow: ellipsis; white
 .events li.latest::before { background: var(--c); box-shadow: 0 0 0 4px var(--c-bg); }
 .events .when { font-size: 13px; }
 .err { color: var(--warn); }
+.caution { color: var(--caution); }
+.settings .attention { border-color: var(--caution); }
+#gmail-panel { padding: 4px 0 10px; border-top: 1px solid var(--line); }
+#gmail-panel .steps-list { margin: 8px 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+#gmail-panel .btns { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+#gmail-panel .msg.ok { color: var(--ok); }
+#gmail-panel a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+#gmail-panel pre.script { max-height: 220px; overflow: auto; font-size: 11.5px; line-height: 1.45; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0; white-space: pre; }
+.settings .attention h3 { color: var(--caution); }
+.settings .attention .problem span { display: block; font-size: 13px; color: var(--muted); }
 form.add { display: grid; gap: 8px; max-width: 420px; }
 form [hidden] { display: none !important; }
 form.add .other-fields { display: grid; gap: 8px; }
@@ -630,7 +640,7 @@ async function showDetail(id) {
       "<dt>Tracking</dt><dd>" + (s.tracking_number ? '<span class="mono">' + esc(s.tracking_number) + '</span><button class="copy" data-copy="' + esc(s.tracking_number) + '" title="Copy">' + icon("copy") + "</button>" : '<span class="muted">None yet</span>') + "</dd>" +
       itemsFact(s) +
       "<dt>Expected</dt><dd>" + etaFact + "</dd>" +
-      "<dt>Last checked</dt><dd>" + checkedFact(s) + pollNote(s, carrier) + "</dd>" +
+      (s.tracking ? "<dt>Updates</dt><dd>" + trackingFact(s.tracking) + "</dd>" : "<dt>Last checked</dt><dd>" + checkedFact(s) + pollNote(s, carrier) + "</dd>") +
       "<dt>Source</dt><dd>" + sourceFact(s) + "</dd>" +
     "</dl>" + evHtml;
   $("#detail").querySelectorAll("[data-act]").forEach((b) => b.onclick = () => act(s, b.dataset.act));
@@ -659,6 +669,12 @@ const CLIENT_ERROR = {
   unreadable: "Couldn't read Amazon's page.",
   not_found: "Amazon's page didn't list this shipment.",
 };
+// How the package is being tracked, how recently, and what helps when it has stalled.
+function trackingFact(t) {
+  const when = t.at ? ' <span class="muted small" title="' + esc(new Date(t.at).toLocaleString()) + '">· ' + esc(ago(t.at)) + "</span>" : "";
+  return esc(t.text) + when + (t.warn ? '<div class="caution small">' + esc(t.warn) + "</div>" : "");
+}
+
 function checkedFact(s) {
   const viaApp = s.client_checked_at && (!s.last_polled_at || s.client_checked_at > s.last_polled_at);
   const at = viaApp ? s.client_checked_at : s.last_polled_at;
@@ -859,7 +875,7 @@ async function showSettings() {
   }
   if (view !== "settings") return;
   $("#detail").innerHTML = '<h2>Settings</h2><div class="settings">' +
-    '<div class="card" id="s-server"></div>' + emailCard(set) + keysCard(set) + devicesCard(st) + problemsCard(st) + spendCard(st) + emailsCard(emails) +
+    attentionCard(st) + '<div class="card" id="s-server"></div>' + emailCard(set, st) + keysCard(set) + devicesCard(st) + problemsCard(st) + spendCard(st) + emailsCard(emails) +
     '<form class="signout" method="post" action="/logout"><button type="submit">Sign out of this browser</button></form></div>';
   renderServerCard(st);
   wireSettings(set);
@@ -880,8 +896,13 @@ function renderServerCard(st) {
     (st.carrier_env && st.carrier_env !== "production" ? r2("Carrier APIs", esc(st.carrier_env), "bad") : "");
 }
 
-function emailCard(set) {
-  return '<div class="card" id="s-email"><h3>Shipping emails</h3><p class="note">Forward shipping and order emails to the address below and Inbound adds the packages.</p>' +
+function emailCard(set, st) {
+  const last = st.gmail_script_last;
+  const gmail = r2("Gmail script", last ? "Sending · last email " + '<span title="' + esc(new Date(last).toLocaleString()) + '">' + esc(ago(last)) + "</span>" : "Not set up", last ? "ok" : "",
+    '<button class="act" data-gmail-script>' + (last ? "Show" : "Set up") + "</button>");
+  return '<div class="card" id="s-email"><h3>Shipping emails</h3>' +
+    '<p class="note">A small script in your Gmail sends shipping emails to Inbound every few minutes. Or forward them to an address on your own domain.</p>' +
+    gmail + '<div id="gmail-panel" hidden></div>' +
     SETUP_FIELDS.map(([f, label]) => {
       const st = set.values[f] || {};
       const val = st.value ? "<b>" + esc(st.value) + "</b>" : "Not set";
@@ -910,6 +931,14 @@ function devicesCard(st) {
   return '<div class="card" id="s-devices"><h3>Checks from your devices</h3><p class="note">Your iPhone or Mac reads Amazon orders and carrier tracking pages while Inbound is open. The web page can’t, so it shows how they’re doing.</p>' +
     r2("Amazon", a[0] + (amz ? '<small class="muted"> · ' + esc(ago(amz.updated_at)) + "</small>" : ""), a[1]) +
     r2("Carrier pages", w[0] + (web ? '<small class="muted"> · ' + esc(ago(web.updated_at)) + "</small>" : ""), w[1]) + "</div>";
+}
+
+// Tracking that has stopped (a key turned down, 17TRACK out of credits, the apps gone quiet).
+function attentionCard(st) {
+  const list = st.health || [];
+  if (!list.length) return "";
+  return '<div class="card attention"><h3>Needs attention</h3>' + list.map((h) =>
+    '<div class="problem"><b>' + esc(h.title) + '</b><span>' + esc(h.detail) + "</span></div>").join("") + "</div>";
 }
 
 function problemsCard(st) {
@@ -963,6 +992,33 @@ function inlineForm(slot, fields, onSave) {
 }
 
 let lastSettings;
+// The Gmail script: three steps and the script itself, filled in for this server.
+async function toggleGmailPanel(btn) {
+  const p = $("#gmail-panel");
+  if (!p.hidden) { p.hidden = true; return; }
+  p.hidden = false;
+  p.innerHTML = '<p class="note">Loading…</p>';
+  let script;
+  try {
+    const r = await fetch("/api/gmail/script", { credentials: "same-origin" });
+    if (!r.ok) throw new Error("Couldn’t load the script (" + r.status + ")");
+    script = await r.text();
+  } catch (e) { p.innerHTML = '<p class="err">' + esc(e.message) + "</p>"; return; }
+  p.innerHTML = '<ol class="steps-list">' +
+      '<li>Open <a target="_blank" rel="noopener" href="https://script.google.com/home/projects/create">a new Apps Script project</a>, signed in to the Gmail that gets your shipping emails.</li>' +
+      "<li>Replace everything in it with the script below.</li>" +
+      "<li>Pick <b>setup</b> next to Run, press <b>Run</b>, and allow access.</li>" +
+    "</ol>" +
+    '<div class="btns"><button class="act" data-copy-script>Copy script</button><span class="msg"></span></div>' +
+    '<pre class="script">' + esc(script) + "</pre>" +
+    '<p class="note">The script can only send emails in. It stops working if the server password changes; copy it again then.</p>';
+  p.querySelector("[data-copy-script]").onclick = async (e) => {
+    const msg = p.querySelector(".msg");
+    try { await navigator.clipboard.writeText(script); msg.textContent = "Copied"; msg.className = "msg ok"; }
+    catch { msg.textContent = "Select the script and copy it"; msg.className = "msg"; }
+  };
+}
+
 function wireSettings(set) {
   if (set) lastSettings = set;
   set = lastSettings;
@@ -980,11 +1036,19 @@ function wireSettings(set) {
       : [{ name: "key", placeholder: meta[1] + " key", secret: true }];
     inlineForm("k-" + svc, fields, (v) => saveSetting({ [svc]: v }));
   });
+  // Remove asks once, in place: the first press turns the button into "Remove?" for a few seconds.
   d.querySelectorAll("[data-remove-key]").forEach((b) => b.onclick = async () => {
-    const svc = b.dataset.removeKey, meta = KEY_SERVICES.find((x) => x[0] === svc);
-    if (!confirm("Remove the " + meta[1] + " key from the server?")) return;
-    try { await saveSetting({ [svc]: null }); } catch (e) { alert(e.message); }
+    const svc = b.dataset.removeKey;
+    if (!b.dataset.armed) {
+      b.dataset.armed = "1"; b.textContent = "Remove?";
+      setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = "Remove"; } }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try { await saveSetting({ [svc]: null }); } catch (e) { b.disabled = false; b.textContent = e.message; }
   });
+  const gs = d.querySelector("[data-gmail-script]");
+  if (gs) gs.onclick = () => toggleGmailPanel(gs);
 }
 
 

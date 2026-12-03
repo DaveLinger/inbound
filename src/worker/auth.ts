@@ -21,6 +21,20 @@ function same(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/**
+ * The Gmail script's key: it can only send emails in, so the script never holds the password.
+ * Derived from the password, so changing APP_PASSWORD means pasting the script again.
+ */
+export async function gmailToken(password: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("inbound-gmail-script-v1")));
+  return btoa(String.fromCharCode(...mac)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function gmailTokenMatches(given: string, password: string): Promise<boolean> {
+  return same(given, await gmailToken(password));
+}
+
 export function passwordMatches(given: string, password: string): boolean {
   return same(given, password);
 }

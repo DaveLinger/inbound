@@ -4,6 +4,7 @@ import type { Env } from "./env.ts";
 import { autoArchiveDelivered } from "./db.ts";
 import { pollDue } from "./poll.ts";
 import { notifyChanges } from "./notify.ts";
+import { wakeApps } from "./wake.ts";
 import { withSettings } from "./settings.ts";
 
 // Every entry point sees keys entered in the apps as if they were Worker secrets.
@@ -23,6 +24,11 @@ export default {
         .then(() => notifyChanges(env))
         .then((n) => {
           if (n.events || n.sent) console.log("notify", JSON.stringify(n));
+        })
+        // Packages only the apps can check: wake the iPhone if nothing has read them lately.
+        .then(() => wakeApps(env))
+        .then((n) => {
+          if (n) console.log("woke", n);
         })
         .catch((e) => console.error("poll/notify", e)),
     );

@@ -10,7 +10,7 @@ import {
   type SeventeenTrack,
 } from "../carriers/seventeentrack.ts";
 import { HOUR, nextPollDelay } from "./cadence.ts";
-import { applyTracking, dueShipments, handToApps, recordPollError, setAggregator, type Shipment } from "./db.ts";
+import { applyTracking, clearServiceProblem, dueShipments, handToApps, recordPollError, setAggregator, setClientState, type Shipment } from "./db.ts";
 import { WEB_CARRIERS } from "../carriers/web-read.ts";
 
 function at(delay: number | null): string | null {
@@ -55,11 +55,14 @@ async function viaSeventeen(
       return { ...base, ok: false, error: "17TRACK: no data yet" };
     }
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
+    await clearServiceProblem(db, "17track");
     return { ...base, ok: true, changed, status: r.status };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
     const stuck = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE;
+    // Worth telling you about once: the apps are now doing 17TRACK's job.
+    if (code === QUOTA_EXHAUSTED) await setClientState(db, "17track", "out_of_credits", null);
     // 17TRACK can't take it (out of credits, or the carrier won't let it): the apps read the carrier's site.
     if (stuck && WEB_CARRIERS.includes(s.carrier)) {
       await handToApps(db, s.id);
@@ -115,10 +118,14 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     }
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
     if (s.aggregator === "web") await setAggregator(db, s.id, null);
+    await clearServiceProblem(db, `key:${s.carrier}`);
     return { id: s.id, title: s.title, ok: true, changed, status: r.status, via: "carrier" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const status = err instanceof CarrierError ? err.httpStatus : undefined;
+    // Keys that used to work and now don't (expired, revoked). Not USPS: its free API refuses
+    // other people's labels with a 403 by design, so that's expected, not news.
+    if ((status === 401 || status === 403) && s.carrier !== "usps") await setClientState(db, `key:${s.carrier}`, "rejected", msg.slice(0, 300));
     // Access denied (USPS Tracking Access Controls) won't fix itself: use the fallback.
     // A 404 usually just means "not in the carrier's system yet", so it doesn't spend a credit.
     if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, agg, t, msg);

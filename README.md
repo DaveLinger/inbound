@@ -13,7 +13,7 @@ Deliveries export, history and all.
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
 ![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
-![Tests](https://img.shields.io/badge/tests-51-brightgreen)
+![Tests](https://img.shields.io/badge/tests-86-brightgreen)
 
 [Design principles](#design-principles) · [How it works](#how-it-works) · [What it understands](#what-it-understands) ·
 [Quick start](#quick-start) · [**Build plan →**](PLAN.md)
@@ -54,7 +54,12 @@ Each package is tracked by the best source that will answer for it:
 | --- | --- | --- |
 | **1. Carrier APIs** (UPS, FedEx, USPS) | The server | The best data: fast, clean, free, and it refreshes on its own around the clock |
 | **2. 17TRACK** | The server | An aggregator for numbers a carrier's API won't serve. Free credits only, never history |
-| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort, and a check on 17TRACK when it has no expected date or no new scan in 6 hours. The page has to be read from your own device to get past bot detection, so it only happens while the app is running |
+| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort, and a check on 17TRACK when it has no expected date or no new scan in 6 hours. The page has to be read from your own device to get past bot detection. A Mac reads whenever the app is running; an iPhone reads while open, and the server wakes it with a silent push when something is due |
+
+Carrier emails fill the gaps between lookups: USPS Informed Delivery, UPS My Choice and FedEx
+Delivery Manager are free, and their "out for delivery" and "delivered" emails update packages on
+their own. Inbound says on each package how it's being tracked, and notifies you if tracking stops
+(a key turned down, 17TRACK out of credits, or packages no device has checked in 12 hours).
 
 The server polls on a schedule that fits the package: every 6 hours with only a label, every 3 in
 transit, hourly the day it's due, every 20 minutes out for delivery, and never once delivered.
@@ -108,15 +113,15 @@ flowchart LR
 | Pirate Ship receipt *"Label Rhoda: 1 Label Batch"* | 🏷️ Outgoing "Label to Rhoda", waiting for its number |
 | Pirate Ship tracking email BCC'd to you | 🔗 Attaches the number to that label |
 | Pirate Ship *"Your shipment is on its way"* from a seller | 📦 Incoming, from that seller |
-| Gmail's forwarding confirmation | 🔑 The code and confirm link show in the **Emails** tab |
+| Gmail's forwarding confirmation | 🔑 The code and confirm link show in **Settings → Recent emails** |
 | Newsletters, receipts for services, prices that look like numbers | 🚫 Ignored |
 
 ---
 
 ## Quick start
 
-> **Requires** Node 24+ and a free Cloudflare account. Email forwarding also needs a domain whose DNS
-> is on Cloudflare.
+> **Requires** Node 24+ and a free Cloudflare account. No domain needed: a short script in your
+> Gmail sends shipping emails to the server.
 
 ```sh
 git clone https://github.com/DaveLinger/inbound.git && cd inbound
@@ -138,16 +143,22 @@ and Cloudflare redeploys them.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DaveLinger/inbound)
 
-Then point Gmail at it: **Settings → Forwarding** → add your Inbound address, and create a filter
-(**Has the words**) that forwards matching mail to it. This is the one Dave uses:
+Then connect Gmail: in the web app, **Settings → Shipping emails → Gmail script** gives you a script
+to paste into Google Apps Script, already filled in for your server. It checks every 5 minutes for
+mail matching this search (if you have a domain on Cloudflare, you can forward mail with this filter
+instead):
 
 ```text
 {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"has been shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
 ```
 
+**Recommended:** sign up for the carriers' free delivery emails (USPS Informed Delivery, UPS My
+Choice, FedEx Delivery Manager) with your home address. Inbound reads them, so packages keep
+updating even for carriers it can't track live.
+
 Button installs update themselves daily; from a clone, `git pull && npm run deploy`. The apps say
-in Settings when your server is behind. The full walkthrough (Email Routing, the Gmail
-filter, keys, a custom domain, archiving, importing from Deliveries, updating) is in
+in Settings when your server is behind. The full walkthrough (the Gmail script, Email Routing,
+keys, a custom domain, archiving, importing from Deliveries, updating) is in
 **[docs/deploy.md](docs/deploy.md)**.
 
 **Try things without deploying:**
@@ -186,10 +197,13 @@ inbound/
 │   │   ├── api.ts         # REST API (Hono): basic auth for the apps, a cookie for the web page
 │   │   ├── auth.ts        # the web sign-in page and its session cookie
 │   │   ├── email.ts       # intake: sender check, parse, create or update
+│   │   ├── gmail-script.ts  # the Gmail Apps Script that sends shipping mail in (no domain needed)
 │   │   ├── poll.ts        # carrier first, 17TRACK fallback, one-time lookups
 │   │   ├── cadence.ts     # how often to poll, by status and ETA
 │   │   ├── db.ts          # D1 queries
 │   │   ├── notify.ts · notify-core.ts  # what changed → push notifications via the relay
+│   │   ├── wake.ts        # silent push: wakes the iPhone to read carrier pages that are due
+│   │   ├── tracking-note.ts  # "Updated by FedEx · 2 hr ago", and a warning when tracking stalls
 │   │   └── ui.ts          # the web app (one page, no build step)
 │   └── cli/               # track · parse-email · peek-email
 ├── relay/                 # push relay Worker (push.linger.dev): holds the APNs key

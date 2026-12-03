@@ -18,6 +18,10 @@ flowchart LR
 - **`POST /v1/send` `{ handle, title, body, threadId?, collapseId?, data? }`.** A server sends one
   notification. `410 { gone: true }` means the app was deleted or notifications were turned off;
   the server forgets that device.
+- **`POST /v1/send` `{ handle, background: true, data? }`.** A silent push: nothing is shown, and the
+  app gets a few seconds in the background. Inbound servers use it to wake the iPhone when a carrier
+  page is due to be read. Apple drops these if they come too often, so servers send at most one
+  every 30 minutes.
 - Nothing is stored. At most 30 notifications a minute per device.
 
 ## Running it

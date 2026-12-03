@@ -10,6 +10,7 @@ import {
   findByOrderNumber,
   findByTracking,
   findLabelAwaitingNumber,
+  emailSeen,
   logEmail,
   recordAiUsage,
 } from "./db.ts";
@@ -17,7 +18,7 @@ import type { Env } from "./env.ts";
 import { notifyChanges } from "./notify.ts";
 
 export interface IngestOutcome {
-  outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error";
+  outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error" | "duplicate";
   emailId: string;
   result?: ParseResult;
   shipmentIds: string[];
@@ -53,6 +54,7 @@ export async function parseRawEmail(raw: ArrayBuffer | ReadableStream | string, 
     text: mail.text ?? "",
     html: mail.html ?? "",
     receivedAt: mail.date ? new Date(mail.date) : new Date(),
+    messageId: mail.messageId?.replace(/^<|>$/g, "").trim() || undefined,
   };
 }
 
@@ -79,8 +81,11 @@ export async function analyzeEmail(env: Env, email: InboundEmail): Promise<Parse
   return result;
 }
 
-export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSenderCheck?: boolean } = {}): Promise<IngestOutcome> {
+/** `dedupe`: skip an email already read (same Message-ID). Replays for testing leave it off. */
+export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSenderCheck?: boolean; dedupe?: boolean } = {}): Promise<IngestOutcome> {
   const emailId = crypto.randomUUID();
+  if (opts.dedupe && email.messageId && (await emailSeen(env.DB, email.messageId)))
+    return { outcome: "duplicate", emailId, shipmentIds: [], reason: "already read" };
   const log = (outcome: IngestOutcome["outcome"], result?: ParseResult, extra?: Record<string, unknown>) =>
     logEmail(env.DB, {
       id: emailId,
@@ -91,6 +96,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
       parseKind: result?.parser,
       parseResult: result ? { ...result, ...extra } : extra,
       outcome,
+      messageId: email.messageId,
     });
 
   if (!opts.skipSenderCheck && !isTrustedSender(email.envelopeFrom, env.FORWARDER, email.fromAddress)) {
@@ -175,7 +181,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
   }
   try {
     const email = await parseRawEmail(message.raw, message.from, message.to);
-    const r = await ingestEmail(env, email);
+    const r = await ingestEmail(env, email, { dedupe: true });
     console.log(`email ${r.emailId}: ${r.outcome}`, r.shipmentIds);
     if (r.outcome === "created" || r.outcome === "updated") await notifyChanges(env).catch((e) => console.error("notify", e));
   } catch (err) {

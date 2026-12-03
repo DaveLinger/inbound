@@ -74,11 +74,29 @@ If the notice says **Update your server**, that version of the app needs somethi
 
 ## Email intake
 
-This part stays in the Cloudflare dashboard and Gmail. The examples use `example.com`.
+Two ways to get shipping emails to Inbound. Pick one.
+
+### The Gmail script (easiest, no domain needed)
+
+A short Google Apps Script runs in your own Google account every 5 minutes and sends new shipping
+emails to your server. It holds a key that can only send emails in, never your password.
+
+1. Open the web app → **Settings → Shipping emails → Gmail script → Set up**.
+2. Follow the three steps there: open a new Apps Script project (signed in to the Gmail that gets your
+   shipping mail), paste the script, choose **setup** and press **Run**, then allow access.
+3. Settings shows **Sending** with the time of the last email once one comes through. The first run
+   also sends the last two days of shipping mail.
+
+It searches with the same filter as below; to catch more, add a `subject:"…"` phrase to `QUERY` at
+the top of the script. If you change `APP_PASSWORD`, copy the script from Settings again.
+
+### Gmail forwarding (needs a domain on Cloudflare)
+
+Cloudflare Email Routing only works on a domain whose DNS is on Cloudflare. The examples use `example.com`.
 
 1. Cloudflare dashboard → **your domain → Email → Email Routing**. Enable it. Under **Settings → Subdomains**, add one for Inbound (for example `track.example.com`), which adds its MX/SPF records.
 2. **Routing rules → Custom address:** pick a hard-to-guess address, like `pkg-x7k2q9@track.example.com` → action **Send to a Worker** → `inbound`. Enter the same address in the app under **Settings → Shipping emails → Forward to**.
-3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → that address. Enter your Gmail address under **Forwarded from**, so Inbound accepts mail from it. Gmail sends a confirmation email, and Inbound's **Emails** tab shows the code and confirm link.
+3. Gmail → Settings → **Forwarding and POP/IMAP → Add a forwarding address** → that address. Enter your Gmail address under **Forwarded from**, so Inbound accepts mail from it. Gmail sends a confirmation email, and the web app's **Settings → Recent emails** shows the code and confirm link.
 4. Create a Gmail **filter** that forwards only shipping mail: Gmail search bar → **Show search
    options** → paste this into **Has the words** → **Create filter** → **Forward it to** the address
    above. This is the exact filter Dave uses:
@@ -91,6 +109,21 @@ This part stays in the Cloudflare dashboard and Gmail. The examples use `example
    - `from:usps.com` also covers Informed Delivery's daily digest.
    - Missing an email? Search Gmail for its subject, and add a `subject:"…"` phrase for it. Forwarding
      too much is fine: Inbound ignores mail that has no tracking number or order.
+
+Using both is harmless: an email that arrives twice is only read once.
+
+### Recommended: the carriers' own delivery emails
+
+Sign up for these free services with your home address. They email you when a package to your
+address ships, is out for delivery and is delivered, and Inbound reads those emails. That keeps
+packages updating even for a carrier Inbound can't track live (USPS's free API only tracks your own
+labels; UPS doesn't give API keys to personal accounts):
+
+- **USPS Informed Delivery**: [informeddelivery.usps.com](https://informeddelivery.usps.com)
+- **UPS My Choice**: [ups.com/mychoice](https://www.ups.com/mychoice)
+- **FedEx Delivery Manager**: [fedex.com/deliverymanager](https://www.fedex.com/en-us/delivery-manager.html)
+
+Turn on email alerts for each. The filter above already includes their senders.
 
 ## Testing an email without forwarding
 

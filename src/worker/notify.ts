@@ -5,6 +5,7 @@ import {
   compose,
   detect,
   detectAmazon,
+  detectService,
   inQuietHours,
   parsePrefs,
   wants,
@@ -33,13 +34,14 @@ interface DeviceRow {
  */
 export async function notifyChanges(env: Env): Promise<{ events: number; sent: number }> {
   const db = env.DB;
+  await noteStaleApps(db);
   const [{ results: ships }, { results: seen }, { results: clients }] = await Promise.all([
     db.prepare(
       `SELECT id, title, status, eta_date, eta_window, status_text, direction, merchant, created_via, archived_at
        FROM shipments WHERE archived_at IS NULL`,
     ).all<ShipmentLike>(),
     db.prepare("SELECT key, status, eta_date FROM notify_state").all<Seen & { key: string }>(),
-    db.prepare("SELECT key, value FROM client_state").all<{ key: string; value: string }>(),
+    db.prepare("SELECT key, value, detail FROM client_state").all<{ key: string; value: string; detail: string | null }>(),
   ]);
   const prev = new Map(seen.map((r) => [r.key, r]));
   const events: NotifyEvent[] = [];
@@ -56,10 +58,8 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
     const p = prev.get(key);
     if (p?.status === c.value) continue;
     if (!(await claim(db, key, p, c.value, null))) continue;
-    if (c.key === "amazon") {
-      const e = detectAmazon(c.value, p?.status);
-      if (e) events.push(e);
-    }
+    const e = c.key === "amazon" ? detectAmazon(c.value, p?.status) : detectService(c.key, c.value, c.detail, p?.status);
+    if (e) events.push(e);
   }
 
   const pendingCount = (await db.prepare("SELECT COUNT(*) AS n FROM pending_notifications").first<{ n: number }>())?.n ?? 0;
@@ -72,6 +72,32 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
     sent += await deliver(env, d.handle, prefs, events.filter((e) => wants(prefs, e)));
   }
   return { events: events.length, sent };
+}
+
+/**
+ * Packages only the apps can check that no device has read in 12 hours: recorded as client_state
+ * "apps" (stale, with the count, or ok) so the change is notified once, like Amazon sign-in.
+ */
+async function noteStaleApps(db: D1Database) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM shipments
+        WHERE archived_at IS NULL AND aggregator = 'web' AND status != 'delivered' AND tracking_number IS NOT NULL
+          AND julianday('now') - julianday(created_at) < 45
+          AND julianday('now') - julianday(COALESCE(client_checked_at, created_at)) > 0.5`,
+    )
+    .first<{ n: number }>();
+  const n = row?.n ?? 0;
+  const value = n > 0 ? "stale" : "ok";
+  const prev = await db.prepare("SELECT value, detail FROM client_state WHERE key = 'apps'").first<{ value: string; detail: string | null }>();
+  if (prev ? prev.value === value && prev.detail === String(n) : value === "ok") return;
+  await db
+    .prepare(
+      `INSERT INTO client_state (key, value, detail, updated_at) VALUES ('apps', ?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
+    )
+    .bind(value, String(n), now())
+    .run();
 }
 
 /** Records the new state; false if another run got there first. */
@@ -167,8 +193,11 @@ export async function removeDevice(db: D1Database, handle: string) {
   await db.prepare("DELETE FROM devices WHERE handle = ?").bind(handle).run();
 }
 
+/** Devices with notifications on. Apps also register with none chosen, just to be woken for page reads. */
 export async function deviceCount(db: D1Database): Promise<number> {
-  return (await db.prepare("SELECT COUNT(*) AS n FROM devices").first<{ n: number }>())?.n ?? 0;
+  return (
+    (await db.prepare("SELECT COUNT(*) AS n FROM devices WHERE json_array_length(json_extract(prefs, '$.events')) > 0").first<{ n: number }>())?.n ?? 0
+  );
 }
 
 export { parsePrefs };

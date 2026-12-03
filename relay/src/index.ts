@@ -6,6 +6,9 @@
 //     servers never see raw device tokens and can only reach devices whose app gave them a handle.
 //   POST /v1/send      { handle, title, body, threadId?, collapseId?, category?, data? }  ->  { ok } | 410 { gone }
 //     Called by an Inbound server. 410 means the app was deleted or turned notifications off.
+//   POST /v1/send      { handle, background: true, data? }
+//     A silent push: nothing is shown; the app gets a few seconds in the background (Inbound
+//     uses it to read carrier tracking pages). Apple limits how often these get through.
 //
 // Nothing is stored here.
 
@@ -63,7 +66,8 @@ async function send(b: Record<string, unknown>, env: Env): Promise<Response> {
   const handle = str("handle", 600);
   const title = str("title", 200);
   const text = str("body", 1500);
-  if (!handle || !title) return json({ error: "handle and title are required" }, 400);
+  const background = b.background === true;
+  if (!handle || (!title && !background)) return json({ error: "handle and title are required" }, 400);
   const dev = await unseal(handle, env);
   if (!dev) return json({ error: "unknown handle" }, 400);
   if (env.SEND_LIMIT) {
@@ -71,7 +75,7 @@ async function send(b: Record<string, unknown>, env: Env): Promise<Response> {
     if (!success) return json({ error: "too many notifications; try again in a minute" }, 429);
   }
 
-  const aps: Record<string, unknown> = { alert: { title, ...(text ? { body: text } : {}) }, sound: "default" };
+  const aps: Record<string, unknown> = background ? { "content-available": 1 } : { alert: { title, ...(text ? { body: text } : {}) }, sound: "default" };
   const threadId = str("threadId", 64);
   if (threadId) aps["thread-id"] = threadId;
   // The app's notification buttons ("delivered" → Archive, "package" → Open).
@@ -85,8 +89,9 @@ async function send(b: Record<string, unknown>, env: Env): Promise<Response> {
   const headers: Record<string, string> = {
     authorization: `bearer ${await providerToken(env)}`,
     "apns-topic": env.APNS_TOPIC,
-    "apns-push-type": "alert",
-    "apns-priority": "10",
+    // Apple requires priority 5 for background pushes.
+    "apns-push-type": background ? "background" : "alert",
+    "apns-priority": background ? "5" : "10",
     "content-type": "application/json",
   };
   const collapse = str("collapseId", 64);

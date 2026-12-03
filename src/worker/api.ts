@@ -33,7 +33,10 @@ import { parseClientUpdate } from "./client-update.ts";
 import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
 import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
-import { clearedCookie, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
+import { trackingNote } from "./tracking-note.ts";
+import { detectService } from "./notify-core.ts";
+import { clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
+import { GMAIL_SCRIPT_SENDER, gmailScript } from "./gmail-script.ts";
 import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
 import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
@@ -68,6 +71,21 @@ app.post("/logout", (c) => {
   return c.redirect("/login", 303);
 });
 
+/**
+ * The Gmail script sends each new shipping email here, raw, with its send-only key. It can't
+ * read anything back. The same email twice (forwarding also on, a retry) is read once.
+ */
+app.post("/api/gmail", async (c) => {
+  if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
+  if (!(await gmailTokenMatches(c.req.header("x-inbound-key") ?? "", c.env.APP_PASSWORD))) return c.json({ error: "wrong key; copy the script from Settings again" }, 401);
+  const raw = await c.req.text();
+  if (!raw.trim()) return c.json({ error: "send the raw email as the request body" }, 400);
+  const email = await parseRawEmail(raw, GMAIL_SCRIPT_SENDER, c.env.INGEST_ADDRESS ?? GMAIL_SCRIPT_SENDER);
+  const r = await ingestEmail(c.env, email, { skipSenderCheck: true, dedupe: true });
+  if (r.outcome === "created" || r.outcome === "updated") c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
+  return c.json({ outcome: r.outcome });
+});
+
 // Everything else needs the app password: basic auth (any username) or the web page's cookie.
 app.use("*", async (c, next) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
@@ -90,7 +108,12 @@ app.get("/api/shipments/:id", async (c) => {
   if (!s) return c.json({ error: "not found" }, 404);
   // Imported history is looked up once, when first opened, never on a schedule.
   if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, s.id))!;
-  return c.json({ ...s, events: await getEvents(c.env.DB, s.id, c.env.TIMEZONE), source_email: await getSourceEmail(c.env.DB, s.source_email_id) });
+  return c.json({
+    ...s,
+    tracking: trackingNote(s),
+    events: await getEvents(c.env.DB, s.id, c.env.TIMEZONE),
+    source_email: await getSourceEmail(c.env.DB, s.source_email_id),
+  });
 });
 
 // Live carrier hint for the add form: candidates by number shape, and which one
@@ -301,7 +324,18 @@ app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
  */
 app.get("/api/status", async (c) => {
   const e = c.env;
-  const [amazon, web, problems] = await Promise.all([getClientState(e.DB, "amazon"), getClientState(e.DB, "web"), packagesWithErrors(e.DB)]);
+  const [amazon, web, problems, services] = await Promise.all([
+    getClientState(e.DB, "amazon"),
+    getClientState(e.DB, "web"),
+    packagesWithErrors(e.DB),
+    e.DB.prepare("SELECT key, value, detail FROM client_state WHERE value != 'ok' AND (key LIKE 'key:%' OR key IN ('17track', 'apps'))").all<{ key: string; value: string; detail: string | null }>(),
+  ]);
+  const gmail = await e.DB.prepare("SELECT MAX(received_at) AS at FROM emails WHERE envelope_from = ?").bind(GMAIL_SCRIPT_SENDER).first<{ at: string | null }>();
+  // Tracking that has stopped, worded like its notification.
+  const health = services.results.flatMap((r) => {
+    const n = detectService(r.key, r.value, r.detail, null);
+    return n ? [{ title: n.title, detail: n.detail ?? "" }] : [];
+  });
   return c.json({
     keys: {
       fedex: !!(e.FEDEX_CLIENT_ID && e.FEDEX_CLIENT_SECRET),
@@ -315,6 +349,9 @@ app.get("/api/status", async (c) => {
     auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 3),
     amazon,
     web,
+    health,
+    /** When the Gmail script last sent an email; null if it never has. */
+    gmail_script_last: gmail?.at ?? null,
     problems,
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
     ai_spend: await aiSpend(e.DB),
@@ -349,6 +386,12 @@ app.get("/api/17track/quota", async (c) => {
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
     return c.json({ error: err instanceof Error ? err.message : String(err), code }, 502);
   }
+});
+
+/** The Gmail script, filled in with this server's address and its send-only key. */
+app.get("/api/gmail/script", async (c) => {
+  const endpoint = new URL("/api/gmail", c.req.url).toString();
+  return c.text(gmailScript(endpoint, await gmailToken(c.env.APP_PASSWORD!)), 200, { "Cache-Control": "no-store" });
 });
 
 /** Replays a raw .eml (RFC 822) through the ingest pipeline, skipping the sender check. */

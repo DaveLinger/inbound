@@ -2,7 +2,8 @@
 // Node tests can import it; notify.ts does the database and relay parts.
 import type { ShipmentStatus } from "../carriers/types.ts";
 
-export type NotifyKind = "shipped" | "outForDelivery" | "delivered" | "problem" | "dateChanged" | "newPackage" | "amazon";
+/** "service": tracking itself needs attention (a key turned down, out of credits, the apps gone quiet). Not a choice in the apps. */
+export type NotifyKind = "shipped" | "outForDelivery" | "delivered" | "problem" | "dateChanged" | "newPackage" | "amazon" | "service";
 export const NOTIFY_KINDS: NotifyKind[] = ["shipped", "outForDelivery", "delivered", "problem", "dateChanged", "newPackage", "amazon"];
 
 /** The app's choices, as it sends them. */
@@ -92,8 +93,39 @@ export function detectAmazon(value: string, prev: string | null | undefined): No
   return null;
 }
 
+/**
+ * Tracking problems go to every device that has notifications on at all: they're rare, and
+ * they're the only way you'd find out tracking stopped.
+ */
 export function wants(p: DevicePrefs, e: NotifyEvent): boolean {
+  if (e.kind === "service") return p.events.length > 0;
   return p.events.includes(e.kind) && (!e.outbound || p.outgoing);
+}
+
+const CARRIER_NAMES: Record<string, string> = { ups: "UPS", fedex: "FedEx", usps: "USPS" };
+
+/**
+ * The notification a change in tracking health deserves, if any. Keys are client_state keys:
+ * "key:<carrier>" (rejected | ok), "17track" (out_of_credits | ok), "apps" (stale | ok; detail
+ * is how many packages).
+ */
+export function detectService(key: string, value: string, detail: string | null, prev: string | null | undefined): NotifyEvent | null {
+  if (value === prev) return null;
+  if (key.startsWith("key:") && value === "rejected") {
+    const name = CARRIER_NAMES[key.slice(4)] ?? key.slice(4).toUpperCase();
+    return { kind: "service", title: `${name} tracking stopped`, detail: `${name} turned down the key in Settings. Inbound will use 17TRACK or the Inbound app for now.` };
+  }
+  if (key === "17track" && value === "out_of_credits")
+    return { kind: "service", title: "17TRACK is out of free credits", detail: "The Inbound app will read carrier websites until 17TRACK has credits again." };
+  if (key === "apps" && value === "stale") {
+    const n = Number(detail) || 0;
+    return {
+      kind: "service",
+      title: n === 1 ? "A package isn't updating" : "Packages aren't updating",
+      detail: `${n === 1 ? "One package hasn't" : `${n || "Some"} packages haven't`} been checked in 12 hours. Open Inbound on your iPhone or Mac to update ${n === 1 ? "it" : "them"}.`,
+    };
+  }
+  return null;
 }
 
 /** Minutes after midnight, now, in a time zone. */
@@ -185,6 +217,8 @@ function line(e: NotifyEvent, tz: string, now: Date): string {
       return e.detail === "challenge"
         ? "Amazon showed a robot check. Sign in again in Inbound's Settings."
         : "Amazon signed you out. Sign in again in Inbound's Settings.";
+    case "service":
+      return e.detail ?? "";
   }
 }
 
@@ -196,6 +230,7 @@ const GROUP_TITLE: Record<NotifyKind, (n: number) => string> = {
   dateChanged: (n) => `${n} delivery dates changed`,
   newPackage: (n) => `${n} new packages`,
   amazon: () => "Amazon needs you",
+  service: () => "Tracking needs attention",
 };
 
 const SHORT: Record<NotifyKind, string> = {
@@ -206,6 +241,7 @@ const SHORT: Record<NotifyKind, string> = {
   dateChanged: "New date",
   newPackage: "Added",
   amazon: "Amazon",
+  service: "Tracking",
 };
 
 function single(e: NotifyEvent, tz: string, now: Date): Message {
@@ -214,7 +250,7 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
     body: line(e, tz, now),
     threadId: e.shipmentId ?? e.kind,
     // A newer notification about the same package replaces the older one.
-    collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind,
+    collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind === "service" ? `svc-${e.title}`.slice(0, 64) : e.kind,
     category: e.shipmentId ? (e.kind === "delivered" ? "delivered" : "package") : undefined,
     data: e.shipmentId ? { shipmentId: e.shipmentId } : undefined,
   };
@@ -227,10 +263,10 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
 export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date()): Message[] {
   // A package that changed twice while you weren't listening: only its latest news matters.
   const latest = new Map<string, NotifyEvent>();
-  for (const e of events) latest.set(e.shipmentId ?? e.kind, e);
+  for (const e of events) latest.set(e.shipmentId ?? (e.kind === "service" ? e.title : e.kind), e);
   const list = [...latest.values()];
   const tz = p.timeZone;
-  const alone = list.filter((e) => e.kind === "problem" || e.kind === "amazon" || !p.combine);
+  const alone = list.filter((e) => e.kind === "problem" || e.kind === "amazon" || e.kind === "service" || !p.combine);
   const rest = list.filter((e) => !alone.includes(e));
   const out = alone.map((e) => single(e, tz, now));
   if (rest.length === 1) out.push(single(rest[0]!, tz, now));
