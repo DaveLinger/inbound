@@ -70,6 +70,9 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: Inbound
+        # App Store Connect wants the extension's version to match the app's.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
