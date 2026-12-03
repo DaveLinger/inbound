@@ -7,17 +7,16 @@
 A self-hosted package tracker, built to replace Junecloud's Deliveries.
 Forward a shipping email (or let a Gmail filter do it) and Inbound pulls out the item, the carrier and
 the tracking number, polls the carrier until it's delivered, and shows everything coming to you, and
-everything you've sent, in one color-coded list.
+everything you've sent, in one color-coded list. Coming from Deliveries? Inbound imports your
+Deliveries export, history and all.
 
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
 ![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
 ![Tests](https://img.shields.io/badge/tests-51-brightgreen)
-![Status](https://img.shields.io/badge/status-live%20(FedEx%20%2B%20email)-yellow)
 
 [Design principles](#design-principles) · [How it works](#how-it-works) · [What it understands](#what-it-understands) ·
-[The app](#the-app) · [Quick start](#quick-start) · [Testing](#testing) · [Status](#status) ·
-[**Build plan →**](PLAN.md)
+[Quick start](#quick-start) · [**Build plan →**](PLAN.md)
 
 <br>
 
@@ -35,32 +34,30 @@ everything you've sent, in one color-coded list.
 
 ## Design principles
 
-### 1. The cheapest path that works
+### 1. Cheapest: reading emails
 
-Every email climbs a ladder and stops at the first rung that can handle it:
+Every email gets the free path first and only pays when it has to:
 
-| Rung | What runs | Cost | Used for |
+| Step | What runs | Cost | Used for |
 | --- | --- | --- | --- |
-| **1. Code only** | Pattern rules in [`parse.ts`](src/ingest/parse.ts) | **$0**, instant | Tracking numbers (check digits verified), carriers, status words, carrier notices, Pirate Ship receipts and notices, gifts shipping to someone else, Gmail's forwarding confirmation |
-| **2. Claude Haiku** | One small call per email ([`llm.ts`](src/ingest/llm.ts)) | Well under a cent | What rules can't read reliably: the item name, the store, return vs. sale vs. gift, order numbers, "arrives Thursday" |
-| **3. Carrier APIs** | UPS, FedEx and USPS directly | **$0** | Live status, events, ETA and delivery window |
-| **4. 17TRACK** | Fallback aggregator, free credits only | 1 of 200 free credits per new number | Numbers a carrier won't serve yet. Never used for history, never on a paid plan |
+| **1. Code only** | Pattern rules in [`parse.ts`](src/ingest/parse.ts) | **$0**, instant | Tracking numbers (check digits verified), carriers, status words, carrier notices, Pirate Ship receipts and notices, gifts shipping to someone else |
+| **2. Claude Haiku** | One small call per email ([`llm.ts`](src/ingest/llm.ts)) | Well under a cent | Emails the rules can't finish on their own: the item name, the store, return vs. sale vs. gift, order numbers, "arrives Thursday" |
 
 Claude never invents a tracking number: one it reports is kept only if it appears in the email and
 passes the carrier's check digit. Without an Anthropic key, Inbound runs on rules alone.
 
-### 2. Polls like it's paying for it
+### 2. Best: tracking data
 
-Polling adapts to the package: every 6 hours with only a label, 3 hours in transit, hourly the day it's
-due, every 20 minutes out for delivery, and never again once delivered. History is free: imported and
-archived packages are **never polled**; each is looked up once, when you first open it, through the free
-carrier APIs only.
+Each package is tracked by the best source that will answer for it:
 
-### 3. Built for both directions
+| Step | Where it runs | Why it's in this order |
+| --- | --- | --- |
+| **1. Carrier APIs** (UPS, FedEx, USPS) | The server | The best data: fast, clean, free, and it refreshes on its own around the clock |
+| **2. 17TRACK** | The server | An aggregator for numbers a carrier's API won't serve. Free credits only, never history |
+| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort. The page has to be read from your own device to get past bot detection, so it only happens while the app is running |
 
-Outgoing packages are first-class: return labels, things you sold, gifts shipped straight to someone
-else, Pirate Ship labels. They get their own color, a mirrored layout, and an **outgoing** tag, and
-their ETA means "arrives at the recipient".
+The server polls on a schedule that fits the package: every 6 hours with only a label, every 3 in
+transit, hourly the day it's due, every 20 minutes out for delivery, and never once delivered.
 
 ---
 
@@ -101,8 +98,6 @@ flowchart LR
 
 ## What it understands
 
-**Shipping emails**
-
 | Email | What happens |
 | --- | --- |
 | *"Your order has shipped"* from a store, with a tracking link | 📦 New package, named for the item ("Magna-Tiles Combo 62 Piece Set", not "Your order") |
@@ -115,32 +110,6 @@ flowchart LR
 | Pirate Ship *"Your shipment is on its way"* from a seller | 📦 Incoming, from that seller |
 | Gmail's forwarding confirmation | 🔑 The code and confirm link show in the **Emails** tab |
 | Newsletters, receipts for services, prices that look like numbers | 🚫 Ignored |
-
-**Your Deliveries history**
-
-| In the export | What happens |
-| --- | --- |
-| Archived packages (most of them) | 🗃️ Into the **Archive** tab, never polled, looked up once when opened |
-| Delivered (checkmark icon, *"Delivered, In/At Mailbox: FAIRMONT, WV"*) | ✅ Delivered, with the time and place |
-| Amazon order entries | 🧾 Order number and real item name, stored as history |
-| The same number added twice | 🔀 Merged: your typed name wins over the email subject |
-| Stray emails with no number | 🚫 Left out |
-| A reused number the carrier now uses for someone else's package | 🛡️ Your history is kept, not overwritten |
-
----
-
-## The app
-
-There's a web app, and native Mac and iPhone apps built from one SwiftUI project ([apps/Inbound](apps/Inbound/README.md)). All three look and behave the same:
-
-| | |
-| --- | --- |
-| 🎨 **Color says carrier** | UPS brown, FedEx purple, USPS blue; everything **outgoing is green** and right-aligned, like a sent message |
-| 📈 **Rows fill as packages travel** | Elapsed time from the first scan (or when the package reached Inbound) to the ETA. In transit tops out at 85%; due today, out for delivery or late is 90%. Only delivered is 100%. No ETA, no fill |
-| 🗓️ **Human dates** | "Arriving Monday · 11:20 AM – 3:20 PM", "checked 24 min ago" (exact time on hover), events grouped by day with only the newest at full strength |
-| ✅ **Mark delivered archives** | Hand-marked packages go straight to the Archive; carrier-delivered ones follow after three days |
-| ✏️ **Edit in place** | Name, direction, category, store or recipient, ETA, carrier and tracking number; Esc cancels, Delete asks twice |
-| 🔗 **View on the carrier** | Always there, even before Inbound can track that carrier |
 
 ---
 
@@ -195,44 +164,6 @@ Or replay a saved email against the live Worker without saving anything:
 ```sh
 curl -u x:$APP_PASSWORD --data-binary @message.eml "https://<your-worker>/api/ingest?dry_run=1"
 ```
-
----
-
-## Testing
-
-```sh
-npm test          # node:test, no network
-npm run typecheck
-```
-
-The parser tests are regression cases from real mail: prices that look like tracking numbers,
-progress bars that say "Delivered" before anything was, future tense ("once delivered"), gifts,
-numbers that only appear in the HTML part, Pirate Ship receipts, notices and BCC copies. The import
-tests come from a real 1,609-package Deliveries export, and the 17TRACK tests run against a fake
-`fetch`.
-
----
-
-## Status
-
-| Piece | State |
-| --- | --- |
-| Worker, D1, cron, web app at `inbound.linger.dev` | ✅ Live |
-| Email intake: Gmail filter → Email Routing → parser | ✅ Live; ~19 of 20 real emails parsed right |
-| FedEx tracking | ✅ Live: events, ETA and delivery window |
-| USPS tracking | ⏳ Keys work, but USPS's 2026 access controls return 403; access request submitted. 17TRACK wants a paid plan for USPS, so not used |
-| UPS tracking | ✅ Through 17TRACK (UPS's own developer app is still held by UPS) |
-| 17TRACK fallback | ✅ Live on free credits (195 of 200 left); reads cost nothing |
-| Pirate Ship labels (receipt + BCC'd tracking email) | 🧪 Built and tested locally; waiting on a real label |
-| Deliveries import | ✅ Done: 1,524 packages imported from the real export |
-| Auto-archive, Mark delivered → Archive | ✅ Live |
-| Progress fill, redesigned detail panel, in-place editing | ✅ Live |
-| Native Mac + iPhone apps | ✅ Built (`apps/Inbound`); iPhone and Mac builds ship through TestFlight (`apps/Inbound/scripts/testflight.sh`) |
-| Amazon order checks in the apps | 🧪 Built; waiting on a real signed-in Amazon order page to tune the reader |
-| Push notifications | ✅ Live through the relay (`relay/`): out for delivery, delivered, problems, date changes and more, chosen per device, combined when several change at once, with quiet hours |
-| MCP server ("what's arriving today?"), stats from the imported history | 🔜 Next up |
-
-The **[build plan](PLAN.md)** has the research, the reasoning behind each decision, and the roadmap.
 
 ---
 
