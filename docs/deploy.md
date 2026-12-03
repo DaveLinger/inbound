@@ -83,7 +83,7 @@ This part stays in the Cloudflare dashboard and Gmail. The examples use `example
    options** → paste this into **Has the words** → **Create filter** → **Forward it to** the address
    above. This is the exact filter Dave uses:
    ```
-   {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
+   {from:ups.com from:fedex.com from:usps.com from:shipment-tracking@amazon.com from:auto-confirm@amazon.com from:order-update@amazon.com from:shipping.amazon.com from:pirateship.com subject:"has shipped" subject:"has been shipped" subject:"on its way" subject:"just shipped" subject:"on the way" subject:"shipment from order" subject:"tracking number" subject:"out for delivery" subject:"has been delivered" subject:"return label" subject:"shipping confirmation" subject:"shipment notification"}
    ```
    - The braces mean "any of these": mail from a carrier, Amazon's shipping senders or Pirate Ship,
      *or* any sender with one of those subjects (that's how store emails from Shopify, Etsy, TikTok
