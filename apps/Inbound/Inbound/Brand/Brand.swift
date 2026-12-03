@@ -122,7 +122,23 @@ struct SquareToolbarItem<Content: View>: ToolbarContent {
     @ViewBuilder var content: Content
 
     var body: some ToolbarContent {
-        if #available(macOS 26.0, iOS 26.0, *) {
+        #if os(macOS)
+        // Not glass on the Mac: it tints itself from whatever is behind the window, so the same
+        // button turned frosted gray depending on where the window sat and how big it was.
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: placement) {
+                content.buttonStyle(SquareButtonStyle()).menuStyle(.button).menuIndicator(.hidden)
+                    .labelStyle(.iconOnly)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: placement) {
+                content.buttonStyle(.bordered).menuStyle(.button).menuIndicator(.hidden)
+                    .buttonBorderShape(.roundedRectangle(radius: 8))
+            }
+        }
+        #else
+        if #available(iOS 26.0, *) {
             ToolbarItem(placement: placement) {
                 content.buttonStyle(.plain).menuStyle(.button).menuIndicator(.hidden)
                     .labelStyle(.iconOnly)
@@ -139,5 +155,26 @@ struct SquareToolbarItem<Content: View>: ToolbarContent {
                     .buttonBorderShape(.roundedRectangle(radius: 8))
             }
         }
+        #endif
     }
 }
+
+#if os(macOS)
+/// The Mac's square toolbar button: a faint fill with a hairline edge, the look of dark glass
+/// without glass's habit of changing with the background. Plain colors rather than .primary and
+/// friends, which the toolbar turns into dim vibrant shades.
+struct SquareButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        configuration.label
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Color(nsColor: .labelColor).opacity(enabled ? 1 : 0.35))
+            .frame(width: 34, height: 30)
+            .background(Color(nsColor: .labelColor).opacity(configuration.isPressed ? 0.2 : 0.1), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
+            .contentShape(shape)
+    }
+}
+#endif

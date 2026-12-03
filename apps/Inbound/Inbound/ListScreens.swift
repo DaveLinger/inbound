@@ -277,6 +277,8 @@ extension View {
 extension EnvironmentValues {
     /// The Mac window's sidebar is collapsed, so the list column sits under the window controls.
     @Entry var sidebarHidden = false
+    /// Shows or hides the Mac window's sidebar.
+    @Entry var toggleSidebar: (() -> Void)? = nil
 }
 
 /// macOS 26 tints the system title to suit what's under the toolbar and sometimes picks
@@ -285,6 +287,7 @@ private struct MacTitle: ViewModifier {
     let title: String
     let buttons: Int
     @Environment(\.sidebarHidden) private var sidebarHidden
+    @Environment(\.toggleSidebar) private var toggleSidebar
     @State private var columnWidth: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -293,12 +296,21 @@ private struct MacTitle: ViewModifier {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
                 .toolbar(removing: .title)
                 .toolbar {
+                    // The square sidebar button, declared here with the title so it always comes first.
+                    if let toggleSidebar {
+                        SquareToolbarItem(placement: .navigation) {
+                            Button(action: toggleSidebar) {
+                                Label(sidebarHidden ? "Show Sidebar" : "Hide Sidebar", systemImage: "sidebar.left")
+                            }
+                            .keyboardShortcut("s", modifiers: [.command, .control])
+                        }
+                    }
                     ToolbarItem(placement: .navigation) {
                         // Reaches across the column like the system title did, so the column's
                         // buttons stay at its right edge. It leaves room for the sidebar button,
                         // the square buttons and, with the sidebar hidden, the window controls.
                         let room = 52 + 35 * CGFloat(buttons) + (sidebarHidden ? 88 : 0)
-                        Text(title).heading(17).foregroundStyle(.primary).lineLimit(1)
+                        Text(title).heading(17).foregroundStyle(Color(nsColor: .labelColor)).lineLimit(1)
                             .frame(width: max(80, columnWidth - room), alignment: .leading)
                     }
                     .sharedBackgroundVisibility(.hidden)

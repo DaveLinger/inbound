@@ -132,17 +132,10 @@ struct MacRoot: View {
             case .debug: SelectedEmail(id: emailSelection)
             }
         }
-        .toolbar {
-            SquareToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation { columns = columns == .all ? .doubleColumn : .all }
-                } label: {
-                    Label(columns == .all ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left")
-                }
-                .keyboardShortcut("s", modifiers: [.command, .control])
-            }
-        }
+        // The square sidebar button sits with each column's title (see MacTitle), so the two
+        // always appear in the same order.
         .environment(\.sidebarHidden, columns != .all)
+        .environment(\.toggleSidebar, { withAnimation { columns = columns == .all ? .doubleColumn : .all } })
         .onChange(of: developerMode) { if !developerMode && section == .debug { section = .packages } }
         .onChange(of: model.showingAdd) { if model.showingAdd { section = .packages } }
         .sheet(isPresented: $model.showingAdd) {
