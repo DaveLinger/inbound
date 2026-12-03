@@ -712,18 +712,26 @@ export async function amazonQueue(db: D1Database) {
  * Amazon-delivered packages, so its status and ETA win over email; a carrier's own ETA still wins
  * once there is one. A carrier number from the page hands the package to the normal poller.
  */
-export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUpdate): Promise<{ attached?: string; skipped?: string }> {
+export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUpdate): Promise<{ attached?: string; skipped?: string; merged?: string }> {
   const ts = now();
   if (u.error) {
     await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ?").bind(ts, u.error, ts, s.id).run();
     return {};
   }
-  const note: { attached?: string; skipped?: string } = {};
+  const note: { attached?: string; skipped?: string; merged?: string } = {};
   let carrier: string | null = null, number: string | null = null;
   if (u.trackingNumber && !s.tracking_number) {
     const other = await findByTracking(db, u.trackingNumber);
-    if (other && other.id !== s.id) note.skipped = `${u.trackingNumber} is already tracked as "${other.title}"`;
-    else { carrier = u.carrier ?? null; number = u.trackingNumber; note.attached = number; }
+    if (other && other.id !== s.id) {
+      if (!canMerge(s, other)) {
+        note.skipped = `${u.trackingNumber} is already tracked as "${other.title}"`;
+      } else {
+        // The carrier's email got here first: one package, two rows. Fold this one into it.
+        await mergeInto(db, other, s);
+        note.merged = other.id;
+        return note;
+      }
+    } else { carrier = u.carrier ?? null; number = u.trackingNumber; note.attached = number; }
   }
   const latest = [...u.events].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
   const deliveredEvent = u.events.find((e) => e.status === "delivered")?.timestamp;
@@ -783,6 +791,62 @@ export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUp
   ];
   await db.batch(stmts);
   return note;
+}
+
+/**
+ * Whether a carrier number read from this package's store page proves it's the same box as the
+ * package already tracking that number. Only a one-box page counts (Amazon's progress tracker, one
+ * shipment and package index): an order page can list several boxes, and the number read might be
+ * another one's. And not a long-finished package: USPS reuses numbers after a while.
+ */
+export function canMerge(s: Pick<Shipment, "carrier_url" | "tracking_number">, other: Pick<Shipment, "archived_at" | "created_at" | "direction">): boolean {
+  if (s.tracking_number) return false;
+  if (!s.carrier_url || !/progress-tracker/i.test(s.carrier_url) || !/[?&]shipmentId=/i.test(s.carrier_url)) return false;
+  if (other.direction !== "inbound" || other.archived_at) return false;
+  return Date.now() - Date.parse(other.created_at) < 60 * 86_400_000;
+}
+
+/**
+ * Folds `dup` (a store's record of a box) into `keep` (the carrier's record of the same box) and
+ * deletes `dup`. The carrier row stays, so polling, status and the carrier's ETA carry on. From the
+ * store row it takes what the carrier doesn't know: the item name (unless the kept name was typed),
+ * the store, order number and items, and its history lines. A name you typed on either one wins.
+ */
+export async function mergeInto(db: D1Database, keep: Shipment, dup: Shipment): Promise<void> {
+  const title = keep.title_locked ? keep.title : dup.title;
+  const ts = now();
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE shipments SET
+           title = ?, title_locked = ?,
+           merchant = COALESCE(?, merchant),
+           order_number = COALESCE(order_number, ?),
+           items = COALESCE(items, ?),
+           category = COALESCE(category, ?),
+           counterparty = COALESCE(counterparty, ?),
+           eta_date = COALESCE(eta_date, ?),
+           eta_source = CASE WHEN eta_date IS NULL THEN ? ELSE eta_source END,
+           source_email_id = COALESCE(?, source_email_id),
+           needs_review = 0,
+           created_at = MIN(created_at, ?),
+           updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        title, keep.title_locked || dup.title_locked ? 1 : 0,
+        dup.merchant, dup.order_number, dup.items, dup.category, dup.counterparty,
+        dup.eta_date, dup.eta_source,
+        // The store's email names the item and the order; the carrier's only the number.
+        dup.source_email_id,
+        dup.created_at, ts, keep.id,
+      ),
+    db.prepare("UPDATE OR IGNORE events SET shipment_id = ? WHERE shipment_id = ?").bind(keep.id, dup.id),
+    db.prepare("UPDATE shipments SET linked_shipment_id = ? WHERE linked_shipment_id = ?").bind(keep.id, dup.id),
+    db.prepare("DELETE FROM events WHERE shipment_id = ?").bind(dup.id),
+    db.prepare("DELETE FROM notify_state WHERE key = ?").bind(dup.id),
+    db.prepare("DELETE FROM shipments WHERE id = ?").bind(dup.id),
+  ]);
 }
 
 export async function setClientState(db: D1Database, key: string, value: string, detail: string | null) {

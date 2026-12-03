@@ -226,6 +226,8 @@ app.post("/api/shipments/:id/client-update", async (c) => {
   if (u.error === "signed_out" || u.error === "challenge") await setClientState(c.env.DB, u.source, u.error, null);
   else if (!u.error) await setClientState(c.env.DB, u.source, "signed_in", null);
   const note = await applyClientUpdate(c.env.DB, s, u);
+  // Merged into the package already tracking that number: answer with that one.
+  if (note.merged) return c.json({ shipment: await getShipment(c.env.DB, note.merged), ...note });
   const fresh = (await getShipment(c.env.DB, s.id))!;
   // A carrier number from the page: look it up now rather than at the next cron tick.
   const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;

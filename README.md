@@ -102,7 +102,7 @@ flowchart LR
 | --- | --- |
 | *"Your order has shipped"* from a store, with a tracking link | 📦 New package, named for the item ("Magna-Tiles Combo 62 Piece Set", not "Your order") |
 | UPS / FedEx / USPS notices, Informed Delivery | 🔄 Updates the package it's about, or creates it |
-| Amazon *"Shipped 1 item"* (no tracking number) | 🧾 Held by order number until a later email supplies one |
+| Amazon *"Shipped 1 item"* (no tracking number) | 🧾 Held by order number until a later email or the app's read of Amazon supplies one; if the carrier's email got there first, the two become one package |
 | An order shipping to *Rhoda - PORTLAND, OR* | 🎁 Outgoing gift, recipient Rhoda (anyone who isn't `OWNER_NAME`) |
 | A return label | ↩️ Outgoing, category **return** |
 | Pirate Ship receipt *"Label Rhoda: 1 Label Batch"* | 🏷️ Outgoing "Label to Rhoda", waiting for its number |
