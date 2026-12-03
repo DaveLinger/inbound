@@ -10,6 +10,9 @@ import AppKit
 /// Push notifications. The app gets a device token from Apple, trades it at the Inbound relay
 /// for a handle (the token sealed, so the server never sees it), and gives the server that
 /// handle along with the choices from Settings. The server then sends through the relay.
+///
+/// The device registers even with notifications off (choosing none), so the server can wake it
+/// silently to read carrier tracking pages. Silent pushes need no permission and show nothing.
 @Observable
 final class Push {
     static let shared = Push()
@@ -38,7 +41,7 @@ final class Push {
         self.model = model
         lastSent = nil
         guard model.isConfigured else { return }
-        if enabled { register() } else { scheduleSync() }
+        register()
     }
 
     private func register() {
@@ -65,7 +68,7 @@ final class Push {
 
     func scheduleSync(now: Bool = false) {
         guard model?.isConfigured == true else { return }
-        if enabled && token == nil {
+        if token == nil {
             register()
             return
         }
@@ -87,11 +90,12 @@ final class Push {
         guard let model, let api = try? model.serverAPI() else { return }
         let sig = signature()
         do {
-            if enabled, let token {
+            if let token {
+                // Notifications off: no events, but the server can still wake the app for page reads.
+                var p = prefs()
+                if !enabled { p.events = [] }
                 let handle = try await relayHandle(token: token, relay: model.status?.push?.relay)
-                try await api.send("PUT", "/api/devices", body: try JSONEncoder().encode(DeviceBody(handle: handle, name: deviceName, prefs: prefs())))
-            } else if let handle = defaults.string(forKey: "push.handle") {
-                try await api.send("POST", "/api/devices/remove", body: try JSONEncoder().encode(["handle": handle]))
+                try await api.send("PUT", "/api/devices", body: try JSONEncoder().encode(DeviceBody(handle: handle, name: deviceName, prefs: p)))
             }
             lastSent = sig
             lastError = nil
@@ -200,6 +204,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Push.shared.didFail(error)
+    }
+    /// A silent push from the server: packages only this app can check are due. iOS allows about
+    /// 30 seconds, so a page or two at most.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard userInfo["wake"] as? String == "web" else { return completionHandler(.noData) }
+        nonisolated(unsafe) let done = completionHandler
+        Task {
+            let n = await CarrierWebChecker.shared.run(AppModel.shared, limit: 3, deadline: 20)
+            done(n > 0 ? .newData : .noData)
+        }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]

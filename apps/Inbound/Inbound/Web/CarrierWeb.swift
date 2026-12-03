@@ -75,9 +75,12 @@ final class CarrierWebChecker {
         await run(model)
     }
 
-    /// One pass through what the server says is due. Returns how many pages were read.
+    /// One pass through what the server says is due. Returns how many pages were read. With a
+    /// `deadline` (seconds; a background wake), no new page starts after it and pages follow
+    /// each other faster.
     @discardableResult
-    func run(_ model: AppModel, limit: Int = CarrierWebChecker.perRun) async -> Int {
+    func run(_ model: AppModel, limit: Int = CarrierWebChecker.perRun, deadline: TimeInterval? = nil) async -> Int {
+        let started = Date.now
         guard !running, model.isConfigured else { return 0 }
         running = true
         lastRun = .now
@@ -97,8 +100,9 @@ final class CarrierWebChecker {
         var read = 0
         for (i, item) in items.enumerated() {
             if Task.isCancelled { break }
+            if let deadline, i > 0, Date.now.timeIntervalSince(started) > deadline / 2 { break }
             // A person moving between tabs, not a script.
-            if i > 0 { try? await Task.sleep(for: .seconds(Double.random(in: 6...15))) }
+            if i > 0 { try? await Task.sleep(for: .seconds(deadline == nil ? Double.random(in: 6...15) : Double.random(in: 2...4))) }
             progress = "Checking \(i + 1) of \(items.count)"
             guard let url = URL(string: item.url) else { continue }
             do {

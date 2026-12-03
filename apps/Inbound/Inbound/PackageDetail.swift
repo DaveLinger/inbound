@@ -163,6 +163,24 @@ struct PackageDetail: View {
                         }
                     }
                 }
+                if let t = detail?.tracking {
+                    let when = Fmt.instant(t.at).map { $0.formatted(.relative(presentation: .named)) }
+                    fact("Updates") {
+                        ViewThatFits(in: .horizontal) {
+                            line(t.text, [when])
+                            Text(t.text).truncationMode(.tail)
+                        }
+                        .help([t.text, when].compactMap { $0 }.joined(separator: " · "))
+                    }
+                    if let w = t.warn {
+                        GridRow {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                            Label(w, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline).foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
                 if let o = s.orderNumber { fact("Order") { Text(o).textSelection(.enabled) } }
                 if let m = s.merchant { fact(s.isOutbound ? "Recipient" : "From") { Text(m) } }
                 if let e = detail?.sourceEmail {

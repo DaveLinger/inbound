@@ -58,16 +58,26 @@ nonisolated struct SourceEmail: Codable, Hashable {
     var subject: String?
 }
 
-/// `/api/shipments/:id` is the shipment's own fields plus these two.
+/// How the server is tracking a package: "Updated by FedEx", when, and a warning when it has stalled.
+nonisolated struct TrackingNote: Codable, Hashable {
+    var text: String
+    var at: String?
+    var warn: String?
+}
+
+/// `/api/shipments/:id` is the shipment's own fields plus these.
 nonisolated struct ShipmentExtras: Codable {
     var events: [ShipmentEvent]
     var sourceEmail: SourceEmail?
+    /// Missing on older servers and for delivered packages.
+    var tracking: TrackingNote?
 }
 
 nonisolated struct ShipmentDetail {
     var shipment: Shipment
     var events: [ShipmentEvent]
     var sourceEmail: SourceEmail?
+    var tracking: TrackingNote?
 }
 
 nonisolated struct CarrierGuess: Codable {

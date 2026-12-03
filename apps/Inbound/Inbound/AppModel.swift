@@ -176,7 +176,7 @@ final class AppModel {
         let s = try JSONDecoder.api.decode(Shipment.self, from: data)
         let extra = try JSONDecoder.api.decode(ShipmentExtras.self, from: data)
         replace(s)
-        let d = ShipmentDetail(shipment: s, events: extra.events, sourceEmail: extra.sourceEmail)
+        let d = ShipmentDetail(shipment: s, events: extra.events, sourceEmail: extra.sourceEmail, tracking: extra.tracking)
         details[id] = d
         return d
     }
