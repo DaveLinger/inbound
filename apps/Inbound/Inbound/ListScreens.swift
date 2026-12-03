@@ -366,6 +366,9 @@ private struct MacTitle: ViewModifier {
                         let room = 52 + 35 * CGFloat(buttons) + (sidebarHidden ? 88 : 0)
                         Color.clear.frame(width: max(80, columnWidth - room), height: 1)
                             .accessibilityHidden(true)
+                            // The toolbar keeps an item's first size; a new identity per width makes
+                            // it take the column's real width once the window has laid out.
+                            .id(Int(columnWidth))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
