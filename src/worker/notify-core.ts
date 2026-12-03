@@ -129,12 +129,48 @@ export function dayName(eta: string, timeZone: string, now = new Date()): string
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/**
+ * A delivery window, short: "12:00–16:00" or "12:00 PM – 4:00 PM" → "12–4pm", "9:30–13:00" → "9:30am–1pm".
+ * Anything it can't read comes back as it was. ui.ts and the apps' Fmt.window do the same.
+ */
+export function windowText(w: string | null | undefined): string {
+  const raw = String(w ?? "").trim();
+  const parts = raw.split(/\s*[–—-]\s*/);
+  if (parts.length !== 2) return raw;
+  const parse = (t: string) => {
+    const m = /^(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\.?)?$/i.exec(t);
+    return m ? { h: Number(m[1]), m: Number(m[2] ?? 0), colon: m[2] !== undefined, ap: m[3]?.toLowerCase() } : null;
+  };
+  const a = parse(parts[0]!), b = parse(parts[1]!);
+  if (!a || !b || a.m > 59 || b.m > 59) return raw;
+  const mins = (t: { h: number; m: number }, ap?: string) => (ap ? (t.h % 12) + (ap === "p" ? 12 : 0) : t.h) * 60 + t.m;
+  let start: number, end: number;
+  if (!a.ap && !b.ap) {
+    // 24-hour clock: only when written with minutes ("12:00–16:00"), not "12-4".
+    if (!a.colon || !b.colon || a.h > 23 || b.h > 23) return raw;
+    start = mins(a);
+    end = mins(b);
+  } else {
+    if (a.h > 12 || b.h > 12 || a.h === 0 || b.h === 0) return raw;
+    end = mins(b, b.ap ?? a.ap);
+    start = mins(a, a.ap ?? b.ap);
+    // "11–2pm" means 11am.
+    if (!a.ap && start > end) start = mins(a, b.ap === "p" ? "a" : "p");
+  }
+  const half = (n: number) => (n < 720 ? "am" : "pm");
+  const clock = (n: number) => {
+    const h = Math.floor(n / 60), m = n % 60;
+    return String(h % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "");
+  };
+  return clock(start) + (half(start) === half(end) ? "" : half(start)) + "–" + clock(end) + half(end);
+}
+
 function line(e: NotifyEvent, tz: string, now: Date): string {
   switch (e.kind) {
     case "shipped":
       return e.eta ? `Shipped · arriving ${dayName(e.eta, tz, now)}` : "Shipped";
     case "outForDelivery":
-      return e.etaWindow ? `Out for delivery · ${e.etaWindow}` : "Out for delivery";
+      return e.etaWindow ? `Out for delivery · ${windowText(e.etaWindow)}` : "Out for delivery";
     case "delivered":
       return "Delivered";
     case "problem":

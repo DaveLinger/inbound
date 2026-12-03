@@ -440,15 +440,31 @@ const TRACK_URL = {
 const carrierLabel = (s) => CARRIER_NAME[s.carrier] || s.carrier_name || "";
 const trackKey = (s) => s.carrier || (s.carrier_name || "").toLowerCase();
 
-function time12(hm) {
-  const [h, m] = hm.split(":").map(Number);
-  if (Number.isNaN(h)) return hm;
-  return ((h % 12) || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM");
-}
-/** "11:20–15:20" → "11:20 AM – 3:20 PM" */
+/** "12:00–16:00" or "12:00 PM – 4:00 PM" → "12–4pm" (same as windowText in notify-core.ts). */
 function windowText(w) {
-  const parts = String(w || "").split(/[–-]/).map((x) => x.trim());
-  return parts.length === 2 && parts.every((x) => x.includes(":")) ? time12(parts[0]) + " – " + time12(parts[1]) : (w || "");
+  const raw = String(w || "").trim();
+  const parts = raw.split(/\\s*[–—-]\\s*/);
+  if (parts.length !== 2) return raw;
+  const parse = (t) => {
+    const m = /^(\\d{1,2})(?::(\\d{2}))?\\s*(?:([ap])\\.?m\\.?)?$/i.exec(t);
+    return m ? { h: Number(m[1]), m: Number(m[2] || 0), colon: m[2] !== undefined, ap: m[3] && m[3].toLowerCase() } : null;
+  };
+  const a = parse(parts[0]), b = parse(parts[1]);
+  if (!a || !b || a.m > 59 || b.m > 59) return raw;
+  const mins = (t, ap) => (ap ? (t.h % 12) + (ap === "p" ? 12 : 0) : t.h) * 60 + t.m;
+  let start, end;
+  if (!a.ap && !b.ap) {
+    if (!a.colon || !b.colon || a.h > 23 || b.h > 23) return raw;
+    start = mins(a); end = mins(b);
+  } else {
+    if (a.h > 12 || b.h > 12 || a.h === 0 || b.h === 0) return raw;
+    end = mins(b, b.ap || a.ap);
+    start = mins(a, a.ap || b.ap);
+    if (!a.ap && start > end) start = mins(a, b.ap === "p" ? "a" : "p");
+  }
+  const half = (n) => (n < 720 ? "am" : "pm");
+  const clock = (n) => String(Math.floor(n / 60) % 12 || 12) + (n % 60 ? ":" + String(n % 60).padStart(2, "0") : "");
+  return clock(start) + (half(start) === half(end) ? "" : half(start)) + "–" + clock(end) + half(end);
 }
 /** "Today", "Tomorrow", "Monday", or "Mon, Dec 14". */
 function friendlyDay(date) {

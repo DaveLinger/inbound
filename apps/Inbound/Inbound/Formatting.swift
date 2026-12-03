@@ -85,16 +85,39 @@ enum Fmt {
         return "\(s.carrierName ?? "Other carrier") · not tracked"
     }
 
-    /// "11 AM–3 PM" from "11:00–15:00".
+    /// A delivery window, short: "12:00–16:00" or "12:00 PM – 4:00 PM" → "12–4pm". Anything it
+    /// can't read comes back as it was. Same rule as windowText on the server.
     static func window(_ w: String) -> String {
-        let parts = w.split(whereSeparator: { $0 == "–" || $0 == "-" }).map { $0.trimmingCharacters(in: .whitespaces) }
-        func t(_ hm: String) -> String {
-            let p = hm.split(separator: ":").compactMap { Int($0) }
-            guard p.count == 2 else { return hm }
-            let h = p[0] % 12 == 0 ? 12 : p[0] % 12
-            return (p[1] == 0 ? "\(h)" : String(format: "%d:%02d", h, p[1])) + (p[0] < 12 ? " AM" : " PM")
+        let raw = w.trimmingCharacters(in: .whitespaces)
+        let parts = raw.split(whereSeparator: { "–—-".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2 else { return raw }
+        struct T { var h: Int; var m: Int; var colon: Bool; var ap: Character? }
+        func parse(_ t: String) -> T? {
+            guard let r = t.wholeMatch(of: #/(\d{1,2})(?::(\d{2}))?\s*(?:([apAP])\.?[mM]\.?)?/#),
+                  let h = Int(r.1) else { return nil }
+            let m = r.2.flatMap { Int($0) } ?? 0
+            return T(h: h, m: m, colon: r.2 != nil, ap: r.3.map { Character($0.lowercased()) })
         }
-        return parts.map(t).joined(separator: "–")
+        guard let a = parse(parts[0]), let b = parse(parts[1]), a.m < 60, b.m < 60 else { return raw }
+        func mins(_ t: T, _ ap: Character?) -> Int { ((ap == nil ? t.h : t.h % 12 + (ap == "p" ? 12 : 0)) * 60) + t.m }
+        var start: Int, end: Int
+        if a.ap == nil && b.ap == nil {
+            // 24-hour clock: only when written with minutes ("12:00–16:00").
+            guard a.colon, b.colon, a.h < 24, b.h < 24 else { return raw }
+            start = mins(a, nil); end = mins(b, nil)
+        } else {
+            guard (1...12).contains(a.h), (1...12).contains(b.h) else { return raw }
+            end = mins(b, b.ap ?? a.ap)
+            start = mins(a, a.ap ?? b.ap)
+            // "11–2pm" means 11am.
+            if a.ap == nil && start > end { start = mins(a, b.ap == "p" ? "a" : "p") }
+        }
+        func half(_ n: Int) -> String { n < 720 ? "am" : "pm" }
+        func clock(_ n: Int) -> String {
+            let h = (n / 60) % 12 == 0 ? 12 : (n / 60) % 12
+            return n % 60 == 0 ? "\(h)" : String(format: "%d:%02d", h, n % 60)
+        }
+        return clock(start) + (half(start) == half(end) ? "" : half(start)) + "–" + clock(end) + half(end)
     }
 
     /// How far along a package is, 0–1, or nil with no ETA to measure against. Same rule as the

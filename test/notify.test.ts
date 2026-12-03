@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compose, detect, detectAmazon, inQuietHours, parsePrefs, wants, type DevicePrefs, type ShipmentLike } from "../src/worker/notify-core.ts";
+import { compose, detect, detectAmazon, inQuietHours, parsePrefs, wants, windowText, type DevicePrefs, type ShipmentLike } from "../src/worker/notify-core.ts";
 
 const ship = (o: Partial<ShipmentLike> = {}): ShipmentLike => ({
   id: "a",
@@ -67,7 +67,7 @@ test("one package: its title and what happened", () => {
   const e = detect(ship({ status: "out_for_delivery", eta_window: "11:20 AM – 3:20 PM" }), { status: "in_transit", eta_date: null })!;
   assert.deepEqual(
     compose([e], prefs(), NOW).map((m) => [m.title, m.body]),
-    [["Magna-Tiles", "Out for delivery · 11:20 AM – 3:20 PM"]],
+    [["Magna-Tiles", "Out for delivery · 11:20am–3:20pm"]],
   );
   const d = detect(ship({ eta_date: "2026-12-05" }), { status: "in_transit", eta_date: "2026-12-03" })!;
   assert.equal(compose([d], prefs(), NOW)[0]!.body, "Now arriving Saturday (was tomorrow)");
@@ -113,4 +113,16 @@ test("prefs from the app are checked", () => {
   assert.equal(p.timeZone, "UTC");
   assert.equal(p.combine, true);
   assert.equal(parsePrefs(null), null);
+});
+
+test("delivery windows read short", () => {
+  assert.equal(windowText("12:00–16:00"), "12–4pm");
+  assert.equal(windowText("12:00 PM – 4:00 PM"), "12–4pm");
+  assert.equal(windowText("09:30-13:00"), "9:30am–1pm");
+  assert.equal(windowText("11:20 AM – 3:20 PM"), "11:20am–3:20pm");
+  assert.equal(windowText("8:00–10:00"), "8–10am");
+  assert.equal(windowText("11-2pm"), "11am–2pm");
+  assert.equal(windowText("18:00–21:00"), "6–9pm");
+  assert.equal(windowText("By end of day"), "By end of day");
+  assert.equal(windowText("12-4"), "12-4");
 });
