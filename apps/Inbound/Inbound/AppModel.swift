@@ -13,6 +13,11 @@ final class AppModel {
 
     var active: [Shipment] = []
     var archived: [Shipment] = []
+    /// Each opened package's history and source email, from its last fetch.
+    var details: [String: ShipmentDetail] = [:]
+    /// Why a package's history didn't load, until a later load works.
+    var detailErrors: [String: String] = [:]
+    private var detailsLoading: Set<String> = []
     var archiveLoaded = false
     var loading = false
     var lastError: String?
@@ -70,6 +75,8 @@ final class AppModel {
         active = []
         archived = []
         archiveLoaded = false
+        details = [:]
+        detailErrors = [:]
     }
 
     // MARK: Loading
@@ -109,12 +116,33 @@ final class AppModel {
         active.first { $0.id == id } ?? archived.first { $0.id == id }
     }
 
+    /// Loads a package's history into `details`. A failure is retried once (a phone back from sleep
+    /// can drop the first request), then kept in `detailErrors` so the view says so.
+    func loadDetail(_ id: String) async {
+        guard !detailsLoading.contains(id) else { return }
+        detailsLoading.insert(id)
+        defer { detailsLoading.remove(id) }
+        for attempt in 0..<2 {
+            do {
+                _ = try await detail(id)
+                detailErrors[id] = nil
+                return
+            } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+                detailErrors[id] = error.localizedDescription
+                if attempt == 0 { try? await Task.sleep(for: .seconds(1)) }
+            }
+        }
+    }
+
     func detail(_ id: String) async throws -> ShipmentDetail {
         let data = try await api().send("GET", "/api/shipments/\(id)")
         let s = try JSONDecoder.api.decode(Shipment.self, from: data)
         let extra = try JSONDecoder.api.decode(ShipmentExtras.self, from: data)
         replace(s)
-        return ShipmentDetail(shipment: s, events: extra.events, sourceEmail: extra.sourceEmail)
+        let d = ShipmentDetail(shipment: s, events: extra.events, sourceEmail: extra.sourceEmail)
+        details[id] = d
+        return d
     }
 
     private func replace(_ s: Shipment) {

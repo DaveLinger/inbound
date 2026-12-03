@@ -3,8 +3,9 @@ import SwiftUI
 struct PackageDetail: View {
     let id: String
     @Environment(AppModel.self) private var model
-    @State private var detail: ShipmentDetail?
-    @State private var error: String?
+    /// Kept on the model, so reopening a package shows its history straight away.
+    private var detail: ShipmentDetail? { model.details[id] }
+    private var error: String? { model.detailErrors[id] }
     @State private var editing = false
     @State private var confirmDelete = false
     @State private var refreshing = false
@@ -25,28 +26,10 @@ struct PackageDetail: View {
         #if os(macOS)
         .frame(minWidth: 380)
         #endif
-        .task(id: id) {
-            detail = nil
-            error = nil
-            await reload()
-        }
+        .task(id: id) { await reload() }
     }
 
-    /// Loads the package's history. A failure is retried once (a phone back from sleep can drop the
-    /// first request), then shown, so a missing history never looks like a package without scans.
-    private func reload() async {
-        for attempt in 0..<2 {
-            do {
-                detail = try await model.detail(id)
-                error = nil
-                return
-            } catch {
-                if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-                self.error = error.localizedDescription
-                if attempt == 0 { try? await Task.sleep(for: .seconds(1)) }
-            }
-        }
-    }
+    private func reload() async { await model.loadDetail(id) }
 
     @ViewBuilder
     private func content(_ s: Shipment) -> some View {

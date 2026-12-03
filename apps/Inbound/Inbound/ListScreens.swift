@@ -8,12 +8,9 @@ struct PackagesScreen: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        ListAndDetail(selection: $selection, emptySymbol: "shippingbox") {
             PackagesList(selection: $selection)
-        } detail: {
-            SelectedPackage(id: selection, emptySymbol: "shippingbox")
         }
-        .navigationSplitViewStyle(.balanced)
         .sheet(isPresented: $model.showingAdd) {
             AddPackageView { created in selection = created.id }
         }
@@ -77,6 +74,41 @@ struct PackagesList: View {
     }
 }
 
+/// iPhone and iPad: a package list and the picked package. On a phone a plain push stack, which
+/// builds a new package view each time: the split view's collapsed form kept showing the first
+/// package view it made, frozen, so later packages never showed their history.
+struct ListAndDetail<List: View>: View {
+    @Binding var selection: String?
+    let emptySymbol: String
+    @ViewBuilder var list: List
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var size
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if size == .compact {
+            NavigationStack {
+                list.navigationDestination(item: $selection) { id in PackageDetail(id: id) }
+            }
+        } else {
+            split
+        }
+        #else
+        split
+        #endif
+    }
+
+    private var split: some View {
+        NavigationSplitView {
+            list
+        } detail: {
+            SelectedPackage(id: selection, emptySymbol: emptySymbol)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+}
+
 /// The detail column: the selected package, or a placeholder.
 struct SelectedPackage: View {
     let id: String?
@@ -100,12 +132,9 @@ struct ArchiveScreen: View {
     @State private var selection: String?
 
     var body: some View {
-        NavigationSplitView {
+        ListAndDetail(selection: $selection, emptySymbol: "archivebox") {
             ArchiveList(selection: $selection)
-        } detail: {
-            SelectedPackage(id: selection, emptySymbol: "archivebox")
         }
-        .navigationSplitViewStyle(.balanced)
     }
 }
 
