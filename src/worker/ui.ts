@@ -31,6 +31,40 @@ export const PAGE = /* html */ `<!doctype html>
   }
 }
 * { box-sizing: border-box; }
+/* Settings */
+.settings { max-width: 760px; display: grid; gap: 14px; }
+.settings .card { scroll-margin-top: 12px; }
+.settings .card h3 { margin-bottom: 6px; }
+.settings .row2 { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.settings .card h3 + .row2, .settings .card h3 + p + .row2 { border-top: 0; }
+.settings .row2 .k { flex: 1; min-width: 0; }
+.settings .row2 .k small { display: block; color: var(--muted); font-size: 12px; }
+.settings .row2 .v { color: var(--muted); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.settings .row2 .v.ok { color: var(--ok); }
+.settings .row2 .v.bad { color: var(--warn); }
+.settings .row2 .v b { color: var(--ink); font-weight: 500; }
+.settings .act { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; flex: none; }
+.settings .act.danger { color: var(--warn); }
+.settings form.inline { display: grid; gap: 8px; padding: 4px 0 12px; }
+.settings form.inline input { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; width: 100%; }
+.settings form.inline .btns { display: flex; gap: 8px; align-items: center; }
+.settings form.inline .btns .msg { font-size: 13px; }
+.settings form.inline .btns button[type=submit] { background: var(--ink); color: var(--bg); border-color: transparent; font-weight: 600; }
+.settings .note { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+.settings .spend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+.settings .spend div { font-size: 12px; color: var(--muted); }
+.settings .spend b { display: block; font-size: 20px; font-weight: 600; color: var(--ink); }
+.settings .problem { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.settings .card h3 + .problem { border-top: 0; }
+.settings .problem .err { display: block; font-size: 13px; }
+.settings .problem small { color: var(--muted); }
+.settings .card table.emails { width: 100%; }
+.settings form.signout { margin: 0; }
+body.v-settings #dir { display: none; }
+nav.setnav { padding: 16px; display: grid; gap: 2px; }
+nav.setnav a { color: var(--ink); text-decoration: none; padding: 7px 10px; border-radius: 8px; font-size: 14px; }
+nav.setnav a:hover { background: var(--panel); }
+@media (max-width: 760px) { .settings .spend { grid-template-columns: repeat(2, minmax(0, 1fr)); } .settings .row2 { flex-wrap: wrap; } .settings .row2 .v { text-align: left; } }
 form.signout { margin: 28px 0 8px; }
 form.signout button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -251,8 +285,8 @@ h3.sect { margin: 22px 0 10px; font-size: 12px; font-weight: 700; letter-spacing
   header h1 { font-size: 22px; }
   #back { display: none; align-items: center; gap: 4px; margin-right: auto; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; padding: 6px 4px; cursor: pointer; }
   body[data-pane="detail"] #back { display: inline-flex; }
-  body[data-pane="detail"] header h1, body[data-pane="detail"] #dir, body[data-pane="tab"].v-emails #dir { display: none; }
-  body.v-emails header h1, body.v-stats header h1 { flex: 1; }
+  body[data-pane="detail"] header h1, body[data-pane="detail"] #dir, body[data-pane="tab"].v-settings #dir { display: none; }
+  body.v-settings header h1, body.v-stats header h1 { flex: 1; }
   #view { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0;
     background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
   #view button { padding: 10px 4px; border-radius: 9px; font-size: 13px; }
@@ -292,7 +326,7 @@ h3.sect { margin: 22px 0 10px; font-size: 12px; font-weight: 700; letter-spacing
   <div class="seg" id="dir">
     <button data-v="all" class="on">All</button><button data-v="inbound">In</button><button data-v="outbound">Out</button>
   </div>
-  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="archive">Archive</button><button data-v="stats" class="phone-only">Stats</button><button data-v="emails">Emails</button></div>
+  <div class="seg" id="view"><button data-v="list" class="on">Packages</button><button data-v="archive">Archive</button><button data-v="stats" class="phone-only">Stats</button><button data-v="settings">Settings</button></div>
   <button class="primary" id="addBtn">+ Add</button>
 </header>
 <main>
@@ -801,15 +835,156 @@ function showAdd() {
   };
 }
 
-async function showEmails() {
-  const rows = await api("/api/emails");
-  $("#list").innerHTML = '<p class="empty">Recent forwarded emails. Gmail confirmation codes show up here.</p>';
-  $("#detail").innerHTML = "<h2>Emails</h2><table class='emails'><tr><th>When</th><th>From / subject</th><th>Outcome</th></tr>" + rows.map((r) => {
+const KEY_SERVICES = [
+  ["ups", "UPS", "Tracking", true], ["fedex", "FedEx", "Tracking", true], ["usps", "USPS", "Tracking", true],
+  ["seventeen_track", "17TRACK", "Backup tracking", false], ["anthropic", "Anthropic", "Reads shipping emails", false],
+];
+const SETUP_FIELDS = [
+  ["ingest_address", "Forward to", "pkg-…@yourdomain.com"], ["forwarder", "Forwarded from", "you@gmail.com"], ["owner_name", "Your name", "First Last"],
+];
+const SET_SECTIONS = [["s-server", "Server"], ["s-email", "Shipping emails"], ["s-keys", "Server keys"], ["s-devices", "Checks from your devices"],
+  ["s-problems", "Failing lookups"], ["s-spend", "Claude spend"], ["s-emails", "Recent emails"]];
+let latestVersion;
+
+async function showSettings() {
+  $("#list").innerHTML = '<nav class="setnav">' + SET_SECTIONS.map(([id, t]) => '<a href="#' + id + '" data-sec="' + id + '">' + esc(t) + "</a>").join("") + "</nav>";
+  $("#list").querySelectorAll("[data-sec]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const el = document.getElementById(a.dataset.sec); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $("#detail").innerHTML = '<h2>Settings</h2><p class="muted">Loading…</p>';
+  let st, set, emails;
+  try { [st, set, emails] = await Promise.all([api("/api/status"), api("/api/settings"), api("/api/emails")]); }
+  catch (e) { $("#detail").innerHTML = '<h2>Settings</h2><p class="err">' + esc(e.message) + "</p>"; return; }
+  if (latestVersion === undefined) {
+    latestVersion = null;
+    fetch("https://raw.githubusercontent.com/DaveLinger/inbound/main/server-version.json").then((r) => r.json()).then((j) => { latestVersion = j.version; if (view === "settings") renderServerCard(st); }).catch(() => {});
+  }
+  if (view !== "settings") return;
+  $("#detail").innerHTML = '<h2>Settings</h2><div class="settings">' +
+    '<div class="card" id="s-server"></div>' + emailCard(set) + keysCard(set) + devicesCard(st) + problemsCard(st) + spendCard(st) + emailsCard(emails) +
+    '<form class="signout" method="post" action="/logout"><button type="submit">Sign out of this browser</button></form></div>';
+  renderServerCard(st);
+  wireSettings(set);
+}
+
+const r2 = (k, v, cls, extra) => '<div class="row2"><div class="k">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + "</div>" + (extra || "") + "</div>";
+
+function renderServerCard(st) {
+  const el = $("#s-server"); if (!el) return;
+  const v = st.server_version || 0;
+  const upd = latestVersion == null ? "" : v < latestVersion
+    ? r2("Update", 'Version ' + latestVersion + ' is out · <a target="_blank" rel="noopener" href="https://github.com/DaveLinger/inbound/blob/main/docs/deploy.md#updating-your-server">how to update</a>', "bad")
+    : r2("Update", "Up to date", "ok");
+  const devices = st.push && st.push.devices;
+  el.innerHTML = "<h3>Server</h3>" + r2("Version", "<b>" + esc(v) + "</b>") + upd +
+    r2("Notifications", devices ? devices + (devices === 1 ? " device" : " devices") : "No devices yet. Turn them on in the iPhone or Mac app.") +
+    r2("Auto-archive", "Delivered packages after " + esc(st.auto_archive_days) + (st.auto_archive_days === 1 ? " day" : " days")) +
+    (st.carrier_env && st.carrier_env !== "production" ? r2("Carrier APIs", esc(st.carrier_env), "bad") : "");
+}
+
+function emailCard(set) {
+  return '<div class="card" id="s-email"><h3>Shipping emails</h3><p class="note">Forward shipping and order emails to the address below and Inbound adds the packages.</p>' +
+    SETUP_FIELDS.map(([f, label]) => {
+      const st = set.values[f] || {};
+      const val = st.value ? "<b>" + esc(st.value) + "</b>" : "Not set";
+      const copy = f === "ingest_address" && st.value ? '<button class="copy" data-copy="' + esc(st.value) + '" title="Copy">' + icon("copy") + "</button>" : "";
+      const btn = st.locked ? '<span class="muted" title="Set on the server">Server</span>' : '<button class="act" data-edit-value="' + f + '">' + (st.value ? "Change" : "Add") + "</button>";
+      return '<div data-slot="v-' + f + '">' + r2(esc(label), val + copy, "", btn) + "</div>";
+    }).join("") + "</div>";
+}
+
+function keysCard(set) {
+  return '<div class="card" id="s-keys"><h3>Server keys</h3>' + KEY_SERVICES.map(([svc, name, detail]) => {
+    const k = set.keys[svc] || {};
+    const status = k.error ? '<span class="bad">Enter again</span>' : k.source ? "Set" + (k.hint ? " · …" + esc(k.hint) : "") : "Not set";
+    const cls = k.error ? "bad" : k.source ? "ok" : "";
+    const btns = k.source === "server" ? '<span class="muted" title="A Cloudflare secret. Change it there.">Server</span>'
+      : '<button class="act" data-edit-key="' + svc + '">' + (k.source ? "Change" : "Add") + "</button>" + (k.source ? '<button class="act danger" data-remove-key="' + svc + '">Remove</button>' : "");
+    return '<div data-slot="k-' + svc + '">' + r2(esc(name) + "<small>" + esc(detail) + "</small>", status, cls, btns) + "</div>";
+  }).join("") + '<p class="note" style="margin-top:8px">New keys are tried with the service before they are saved.</p></div>';
+}
+
+function devicesCard(st) {
+  const amz = st.amazon, web = st.web;
+  const AMZ = { signed_in: ["Signed in", "ok"], signed_out: ["Amazon asked to sign in again", "bad"], challenge: ["Amazon showed a robot check. Sign in again in the app.", "bad"] };
+  const a = amz ? (AMZ[amz.value] || [amz.value, ""]) : ["Not signed in on any device", ""];
+  const w = web ? (web.value === "ok" ? ["Working" + (web.detail ? " · last read " + esc(web.detail.toUpperCase()) : ""), "ok"] : [esc(web.value) + (web.detail ? " · " + esc(web.detail) : ""), "bad"]) : ["No reads yet", ""];
+  return '<div class="card" id="s-devices"><h3>Checks from your devices</h3><p class="note">Your iPhone or Mac reads Amazon orders and carrier tracking pages while Inbound is open. The web page can’t, so it shows how they’re doing.</p>' +
+    r2("Amazon", a[0] + (amz ? '<small class="muted"> · ' + esc(ago(amz.updated_at)) + "</small>" : ""), a[1]) +
+    r2("Carrier pages", w[0] + (web ? '<small class="muted"> · ' + esc(ago(web.updated_at)) + "</small>" : ""), w[1]) + "</div>";
+}
+
+function problemsCard(st) {
+  const list = st.problems || [];
+  return '<div class="card" id="s-problems"><h3>Failing lookups</h3>' + (list.length ? list.map((p) =>
+    '<div class="problem"><b>' + esc(p.title) + '</b><span class="err">' + esc(p.last_poll_error || p.client_error || "") + "</span><small>" +
+    esc([CARRIER_NAME[p.carrier] || p.carrier, p.tracking_number, (p.last_polled_at || p.client_checked_at) ? ago(p.last_polled_at || p.client_checked_at) : null].filter(Boolean).join(" · ")) + "</small></div>").join("")
+    : '<p class="note">None</p>') + "</div>";
+}
+
+function spendCard(st) {
+  const s = st.ai_spend; if (!s) return "";
+  const usd = (n) => "$" + (n < 1 ? n.toFixed(3) : n.toFixed(2));
+  const cell = (label, u, c) => "<div><b>" + usd(u || 0) + "</b>" + label + " · " + (c || 0) + (c === 1 ? " call" : " calls") + "</div>";
+  return '<div class="card" id="s-spend"><h3>Claude spend</h3><div class="spend">' + cell("Today", s.today_usd, s.today_calls) + cell("7 days", s.week_usd, s.week_calls) +
+    cell("This month", s.month_usd, s.month_calls) + cell("All time", s.total_usd, s.total_calls) + "</div>" +
+    '<p class="note" style="margin-top:10px">' + (s.since ? Number(s.input_tokens).toLocaleString() + " tokens in, " + Number(s.output_tokens).toLocaleString() + " out, since " + esc(new Date(s.since).toLocaleDateString()) + "." : "No Claude calls yet.") + "</p></div>";
+}
+
+function emailsCard(rows) {
+  return '<div class="card" id="s-emails"><h3>Recent emails</h3><p class="note">Recent forwarded emails. Gmail confirmation codes show up here.</p>' +
+    "<table class='emails'><tr><th>When</th><th>From / subject</th><th>Outcome</th></tr>" + rows.map((r) => {
     let extra = "";
     try { const p = JSON.parse(r.parse_result || "null"); if (p && p.verification) extra = "<br><b>Gmail code: " + esc(p.verification.code || "?") + "</b>" + (p.verification.link ? ' · <a target="_blank" rel="noopener" href="' + esc(p.verification.link) + '">confirm link</a>' : ""); else if (p && p.shipments) extra = "<br>" + p.shipments.map((x) => esc((x.title || "?") + " " + (x.trackingNumber || ""))).join("<br>"); } catch {}
-    return "<tr><td>" + esc(new Date(r.received_at).toLocaleString()) + "</td><td>" + esc(r.from_header) + "<br>" + esc(r.subject) + "</td><td>" + esc(r.outcome) + " <span class=\\"muted\\">" + esc(r.parse_kind || "") + "</span>" + extra + "</td></tr>";
-  }).join("") + "</table>" +
-    '<form class="signout" method="post" action="/logout"><button type="submit">Sign out of this browser</button></form>';
+    return "<tr><td>" + esc(new Date(r.received_at).toLocaleString()) + "</td><td>" + esc(r.from_header) + "<br>" + esc(r.subject) + '</td><td>' + esc(r.outcome) + ' <span class="muted">' + esc(r.parse_kind || "") + "</span>" + extra + "</td></tr>";
+  }).join("") + "</table></div>";
+}
+
+/** Saves one change; the server tries new keys first and answers with why it refused one. */
+async function saveSetting(body) {
+  await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+  showSettings();
+}
+
+function inlineForm(slot, fields, onSave) {
+  const el = $('[data-slot="' + slot + '"]'); if (!el) return;
+  const before = el.innerHTML;
+  el.innerHTML = '<form class="inline">' + fields.map((f) => '<input name="' + f.name + '" placeholder="' + esc(f.placeholder) + '" value="' + esc(f.value || "") + '"' + (f.secret ? ' type="password" autocomplete="off"' : ' autocomplete="off"') + ">").join("") +
+    '<div class="btns"><button class="act" type="submit">Save</button><button class="act" type="button" data-cancel>Cancel</button><span class="msg"></span></div></form>';
+  const form = el.querySelector("form"), msg = el.querySelector(".msg");
+  form.querySelector("input").focus();
+  form.querySelector("[data-cancel]").onclick = () => { el.innerHTML = before; wireSettings(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const vals = Object.fromEntries(new FormData(form).entries());
+    msg.className = "msg muted"; msg.textContent = "Checking…";
+    form.querySelectorAll("button").forEach((b) => b.disabled = true);
+    try { await onSave(vals); }
+    catch (err) { msg.className = "msg err"; msg.textContent = err.message; form.querySelectorAll("button").forEach((b) => b.disabled = false); }
+  };
+}
+
+let lastSettings;
+function wireSettings(set) {
+  if (set) lastSettings = set;
+  set = lastSettings;
+  const d = $("#detail");
+  d.querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.title = "Copied"; b.style.color = "var(--ok)"; } catch {}
+  });
+  d.querySelectorAll("[data-edit-value]").forEach((b) => b.onclick = () => {
+    const f = b.dataset.editValue, meta = SETUP_FIELDS.find((x) => x[0] === f);
+    inlineForm("v-" + f, [{ name: "value", placeholder: meta[2], value: (set.values[f] || {}).value }], (v) => saveSetting({ [f]: v.value }));
+  });
+  d.querySelectorAll("[data-edit-key]").forEach((b) => b.onclick = () => {
+    const svc = b.dataset.editKey, meta = KEY_SERVICES.find((x) => x[0] === svc);
+    const fields = meta[3] ? [{ name: "client_id", placeholder: meta[1] + " client ID" }, { name: "client_secret", placeholder: meta[1] + " client secret", secret: true }]
+      : [{ name: "key", placeholder: meta[1] + " key", secret: true }];
+    inlineForm("k-" + svc, fields, (v) => saveSetting({ [svc]: v }));
+  });
+  d.querySelectorAll("[data-remove-key]").forEach((b) => b.onclick = async () => {
+    const svc = b.dataset.removeKey, meta = KEY_SERVICES.find((x) => x[0] === svc);
+    if (!confirm("Remove the " + meta[1] + " key from the server?")) return;
+    try { await saveSetting({ [svc]: null }); } catch (e) { alert(e.message); }
+  });
 }
 
 
@@ -1062,7 +1237,7 @@ seg($("#dir"), (v) => { dir = v; renderList(); if (dashOn()) renderDashboard(); 
 seg($("#view"), (v) => {
   view = v; selected = null; editing = false; $("#detail").className = "";
   if (history.state && history.state.pane === "detail") history.replaceState(null, "");
-  if (v === "emails") { setPane("tab"); showEmails(); }
+  if (v === "settings") { setPane("tab"); showSettings(); }
   else if (v === "stats") { setPane("tab"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); refreshHistory(); }
   else if (v === "list") { setPane("list"); $("#detail").innerHTML = '<div class="dash"></div>'; load(); }
   else { setPane("list"); $("#detail").innerHTML = '<div class="histdash"></div>'; renderHistory(); load(); refreshHistory(); }
@@ -1087,7 +1262,7 @@ $("header h1").onclick = () => { if (view !== "list") $('#view [data-v="list"]')
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && view === "list" && selected && !editing) showDashboard(); });
 $("#detail").innerHTML = '<div class="dash"></div>';
 load().catch((e) => { $("#list").innerHTML = '<p class="empty err">' + esc(e.message) + "</p>"; });
-setInterval(() => { if (view !== "emails") load(); }, 60000);
+setInterval(() => { if (view !== "settings") load(); }, 60000);
 </script>
 </body>
 </html>`;

@@ -301,7 +301,7 @@ app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
  */
 app.get("/api/status", async (c) => {
   const e = c.env;
-  const [amazon, problems] = await Promise.all([getClientState(e.DB, "amazon"), packagesWithErrors(e.DB)]);
+  const [amazon, web, problems] = await Promise.all([getClientState(e.DB, "amazon"), getClientState(e.DB, "web"), packagesWithErrors(e.DB)]);
   return c.json({
     keys: {
       fedex: !!(e.FEDEX_CLIENT_ID && e.FEDEX_CLIENT_SECRET),
@@ -314,6 +314,7 @@ app.get("/api/status", async (c) => {
     ingest_address: e.INGEST_ADDRESS ?? null,
     auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 3),
     amazon,
+    web,
     problems,
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
     ai_spend: await aiSpend(e.DB),
