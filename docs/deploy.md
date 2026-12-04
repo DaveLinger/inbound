@@ -76,20 +76,6 @@ If the notice says **Update your server**, that version of the app needs somethi
 
 Two ways to get shipping emails to Inbound. Pick one.
 
-### The Gmail script (easiest, no domain needed)
-
-A short Google Apps Script runs in your own Google account every 5 minutes and sends new shipping
-emails to your server. It holds a key that can only send emails in, never your password.
-
-1. Open the web app → **Settings → Shipping emails → Gmail script → Set up**.
-2. Follow the three steps there: open a new Apps Script project (signed in to the Gmail that gets your
-   shipping mail), paste the script, choose **setup** and press **Run**, then allow access.
-3. Settings shows **Sending** with the time of the last email once one comes through. The first run
-   also sends the last two days of shipping mail.
-
-It searches with the same filter as below; to catch more, add a `subject:"…"` phrase to `QUERY` at
-the top of the script. If you change `APP_PASSWORD`, copy the script from Settings again.
-
 ### Gmail forwarding (needs a domain on Cloudflare)
 
 Cloudflare Email Routing only works on a domain whose DNS is on Cloudflare. The examples use `example.com`.
@@ -109,6 +95,20 @@ Cloudflare Email Routing only works on a domain whose DNS is on Cloudflare. The 
    - `from:usps.com` also covers Informed Delivery's daily digest.
    - Missing an email? Search Gmail for its subject, and add a `subject:"…"` phrase for it. Forwarding
      too much is fine: Inbound ignores mail that has no tracking number or order.
+
+### The Gmail script (no domain needed)
+
+A short Google Apps Script runs in your own Google account every 5 minutes and sends new shipping
+emails to your server. It holds a key that can only send emails in, never your password.
+
+1. Open the web app → **Settings → Shipping emails → Gmail script → Set up**.
+2. Follow the three steps there: open a new Apps Script project (signed in to the Gmail that gets your
+   shipping mail), paste the script, choose **setup** and press **Run**, then allow access.
+3. Settings shows **Sending** with the time of the last email once one comes through. The first run
+   also sends the last two days of shipping mail.
+
+It searches with the same filter as above; to catch more, add a `subject:"…"` phrase to `QUERY` at
+the top of the script. If you change `APP_PASSWORD`, copy the script from Settings again.
 
 Using both is harmless: an email that arrives twice is only read once.
 
