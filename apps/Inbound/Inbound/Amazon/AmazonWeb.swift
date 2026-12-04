@@ -193,10 +193,15 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
       });
       const skip = /rhf|recommend|carousel|similar|sims|p13n|buy-?again|sponsored|ad-feedback/i;
       const inSkipped = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (skip.test((n.id || '') + ' ' + (typeof n.className === 'string' ? n.className : ''))) return true; } return false; };
+      // Sponsored and "you might like" links carry these in their ref, wherever they sit.
+      const adRef = /sspa|pd_rd|pf_rd|ref_?=(?:pd_|sims|rhf|psdc)/i;
+      // The order page marks its own items; when it does, read only those.
+      const own = [...document.querySelectorAll('[data-component="purchasedItems"]')];
+      const ofOrder = (a) => !own.length || own.some((box) => box.contains(a));
       const byAsin = new Map();
       document.querySelectorAll('a[href*="/dp/"], a[href*="/gp/product/"]').forEach((a) => {
         const m = a.href.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/);
-        if (!m || inSkipped(a)) return;
+        if (!m || inSkipped(a) || adRef.test(a.href) || !ofOrder(a)) return;
         const img = a.querySelector('img');
         const it = byAsin.get(m[1]) || { name: '', asin: m[1], image: null };
         const name = (a.innerText || '').trim() || (img && img.alt ? img.alt.trim() : '') || (a.title || '').trim();

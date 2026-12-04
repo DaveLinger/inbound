@@ -61,3 +61,10 @@ test("a number Claude made up (not in the email) is dropped", () => {
   const r = mergeExtraction(e, parseEmail(e), ai({ tracking_number: "4580194702", carrier: "dhl" }));
   assert.equal(r.shipments[0]!.trackingNumber, undefined);
 });
+
+test("a gift keeps its recipient when Claude names the store", () => {
+  const e = { ...mail("Thanks for your order! Ordered Shipped Out for delivery Delivered Arriving tomorrow Benn - CEDAR PARK, TX Order # 114-0000000-0000000"), fromAddress: "auto-confirm@amazon.com", fromName: "Amazon.com", subject: "Ordered 1 item: Packaging Supplies" };
+  const r = mergeExtraction(e, parseEmail(e, { ownerName: "Dave Linger" }), ai({ merchant: "Amazon.com", direction: "outbound", category: "gift" }));
+  assert.equal(r.shipments[0]!.direction, "outbound");
+  assert.equal(r.shipments[0]!.merchant, "Benn");
+});

@@ -147,7 +147,8 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
       carrier: prev?.carrier ?? carrier,
       ...(otherName && !prev?.carrier ? { carrierName: otherName || undefined } : {}),
       title: a.item_name ?? prev?.title ?? a.merchant ?? undefined,
-      merchant: a.merchant ?? prev?.merchant,
+      // A gift's recipient comes from the rules; Claude tends to name the store instead.
+      merchant: prev?.category === "gift" && prev.merchant ? prev.merchant : (a.merchant ?? prev?.merchant),
       orderNumber: a.order_number ?? prev?.orderNumber,
       // A gift the rules spotted (shipping to someone else) stays a gift.
       direction: prev?.category === "gift" ? "outbound" : a.direction,

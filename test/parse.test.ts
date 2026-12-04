@@ -198,6 +198,7 @@ test("an order shipping to someone else is an outbound gift", () => {
   );
   assert.equal(r.shipments[0]?.direction, "outbound");
   assert.equal(r.shipments[0]?.category, "gift");
+  assert.equal(r.shipments[0]?.merchant, "Dan");
 });
 
 test("tracking numbers that only appear in the HTML part", () => {

@@ -395,12 +395,12 @@ function pirateShipNotice(email: InboundEmail, body: string, opts: ParseOptions)
   };
 }
 
-/** Amazon shows the recipient as "Dan - RICHMOND, KY". Someone else's name means a gift. */
-function recipientIsSomeoneElse(body: string, ownerName?: string): boolean {
+/** Amazon shows the recipient as "Dan - RICHMOND, KY". Someone else's name means a gift: returns it. */
+function giftRecipient(body: string, ownerName?: string): string | undefined {
   const first = ownerName?.trim().split(/\s+/)[0]?.toLowerCase();
-  if (!first) return false;
+  if (!first) return undefined;
   const m = /\b([A-Z][a-zA-Z'-]+) - [A-Z][A-Z .'-]+, [A-Z]{2}\b/.exec(body);
-  return !!m && m[1]!.toLowerCase() !== first;
+  return m && m[1]!.toLowerCase() !== first ? m[1] : undefined;
 }
 
 /**
@@ -487,7 +487,8 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   const { status, text: statusText } = fromSubject.status ? fromSubject : statusFromText(head);
   const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, referenceDate(email));
   let { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
-  if (direction === "inbound" && recipientIsSomeoneElse(body, opts.ownerName)) {
+  const giftTo = direction === "inbound" ? giftRecipient(body, opts.ownerName) : undefined;
+  if (giftTo) {
     direction = "outbound";
     category = "gift";
   }
@@ -522,7 +523,8 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   const shippingish = candidates.length > 0 || /ship|track|deliver|package|parcel|label/i.test(head);
   if (!shippingish) return { kind: "unrelated", parser: "none", shipments: [] };
 
-  const merchant = merchantFrom(email);
+  // On an outgoing package, merchant is the recipient.
+  const merchant = giftTo ?? merchantFrom(email);
   const title = titleFromSubject(email.subject) ?? merchant;
   const orderNumber = orderNumberFrom(`${email.subject}\n${body}`);
   // Amazon's own mail, or one you forwarded by hand ("From: Amazon.com <shipment-tracking@amazon.com>" in the body).
