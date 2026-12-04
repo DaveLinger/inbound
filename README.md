@@ -82,7 +82,7 @@ flowchart TD
     F & G & H --> I["🔔 Updates and notifications<br/><small>a new date, out for delivery, a problem</small>"]
     M["📧 Carrier emails<br/><small>out for delivery, delivered</small>"] -.-> I
     I --> J["✅ Delivered"]
-    J --> K["🗃️ Moves to the Archive<br/><small>3 days after delivery</small>"]
+    J --> K["🗃️ Moves to the Archive<br/><small>a day after delivery</small>"]
 ```
 
 1. **The shipper ships** and emails you a confirmation with the tracking number (or, from Amazon, just
@@ -95,7 +95,7 @@ flowchart TD
 5. **Inbound tracks it** with the best source that answers: the carrier's own API, then 17TRACK, then
    your iPhone or Mac reading the carrier's page. Carrier emails fill the gaps. Every change (a new
    date, out for delivery, a problem) can send a notification through the [push relay](relay/README.md).
-6. **It's delivered**, and 3 days later it moves to the Archive on its own, history and all.
+6. **It's delivered**, and a day later it moves to the Archive on its own, history and all.
 
 ---
 

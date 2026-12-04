@@ -32,8 +32,8 @@ export default {
         })
         .catch((e) => console.error("poll/notify", e)),
     );
-    // Delivered packages clear off the main list on their own after a few days.
-    const days = Number(env.AUTO_ARCHIVE_DAYS ?? 3);
+    // Delivered packages clear off the main list on their own a day later.
+    const days = Number(env.AUTO_ARCHIVE_DAYS ?? 1);
     if (days > 0) {
       ctx.waitUntil(
         autoArchiveDelivered(env.DB, days).then((n) => {

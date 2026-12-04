@@ -352,7 +352,7 @@ app.get("/api/status", async (c) => {
     },
     carrier_env: e.CARRIER_ENV ?? "production",
     ingest_address: e.INGEST_ADDRESS ?? null,
-    auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 3),
+    auto_archive_days: Number(e.AUTO_ARCHIVE_DAYS ?? 1),
     amazon,
     web,
     health,

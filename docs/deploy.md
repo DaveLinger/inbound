@@ -137,7 +137,7 @@ Leave off `?dry_run=1` to save the result for real. Locally, `npm run parse -- m
 
 ## Archiving
 
-**Mark delivered** archives a package right away. Packages the carrier reports delivered move to the Archive on their own 3 days after delivery (checked every 15 minutes). To change the delay, set `AUTO_ARCHIVE_DAYS` under `vars` in `wrangler.jsonc` (`"0"` turns it off) and redeploy.
+**Mark delivered** archives a package right away. Packages the carrier reports delivered move to the Archive on their own a day after delivery (checked every 15 minutes). To change the delay, set `AUTO_ARCHIVE_DAYS` under `vars` in `wrangler.jsonc` (`"0"` turns it off) and redeploy.
 
 ## Importing history from Deliveries
 
