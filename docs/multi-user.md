@@ -8,7 +8,7 @@ person works exactly as it does today, with its password and nothing new to set 
 The person who runs a server (the **owner**) can add a few other people: friends and family,
 about a dozen at most. Each person gets:
 
-- their own sign-in: Sign in with Apple in the apps, plus an optional password
+- their own sign-in: Sign in with Apple in the apps
 - their own forwarding address, packages, archive, notifications and settings
 - the owner's carrier and Claude keys, unless they add their own
 
@@ -40,7 +40,7 @@ CREATE TABLE users (
   name           TEXT NOT NULL,            -- "Mom"; also the first name the email parser uses
   is_owner       INTEGER NOT NULL DEFAULT 0,
   apple_sub      TEXT UNIQUE,              -- Sign in with Apple's stable user ID
-  password_hash  TEXT,                     -- optional: web sign-in, App Review account
+  password_hash  TEXT,                     -- optional: the App Review account, fallback sign-in
   ingest_address TEXT UNIQUE,              -- this person's forwarding address
   created_at     TEXT NOT NULL,
   disabled_at    TEXT
@@ -127,17 +127,17 @@ package's `user_id` from the row and pass it down.
 - One-time setup in the Apple developer portal: turn on the Sign in with Apple capability for
   `dev.linger.inbound`. The owner does this; Claude doesn't change portal settings.
 
-### Passwords (web, App Review, fallback)
+### Passwords (owner, App Review, fallback)
 
 - The owner's sign-in doesn't change: `APP_PASSWORD`, with any username, is user 1. The apps
   and existing scripts keep working.
-- Anyone can set a password in Settings, used with their name as the username. It's stored as
+- The owner can give a person a password (the App Review account uses one), used with their
+  name as the username. It's stored as
   PBKDF2-SHA256 (WebCrypto) with a per-user salt.
-- The web page gets a username field. Its cookie becomes a session token, not an HMAC of the
-  password, so a single session can be signed out.
+- Friends don't use the web page; it stays the owner's. Its cookie becomes a session token, not
+  an HMAC of the password, so a single session can be signed out.
 - Beta App Review gets a reviewer user with a password and a few sample packages.
-- Sign in with Apple on the web needs a Services ID registered for each domain. Leave it for
-  later; passwords cover the web for now.
+- Sign in with Apple on the web isn't needed: friends don't use the web page.
 
 ### Invites
 
@@ -151,8 +151,10 @@ package's `user_id` from the row and pass it down.
 
 ## Forwarding addresses
 
-- Each user gets `pkg-<random>@<the server's email domain>`, generated when they're added and
-  shown in their Settings with the copy button.
+- Each user gets `<name>-<random>@<the server's email domain>`, for example `mom-x7k2q9@…`: their
+  first name (or email prefix), lowercased and stripped to letters and digits, plus 6 random
+  characters so it can't be guessed. Generated when they're added and shown in their Settings
+  with the copy button.
 - Email Routing: one catch-all rule on the domain sends everything to the Worker. The free plan
   allows 200 rules per domain, so one rule per address would also fit.
 - `handleEmail` looks up the recipient in `users.ingest_address` and rejects unknown addresses,
@@ -174,7 +176,8 @@ package's `user_id` from the row and pass it down.
 - Per-person values: `FORWARDER`, `OWNER_NAME` (defaults to the user's name),
   `PICKUP_IS_DELIVERED`. The forwarding address is set by the server, not typed.
 - Keys: FedEx, UPS, USPS, 17TRACK, Anthropic.
-  - The owner gets one switch, **Share my keys with people on this server**, on by default.
+  - The owner gets a switch per key, **Share with people on this server**, on by default. So the
+    owner can share FedEx and 17TRACK but not Anthropic, for example.
   - A person's own key always wins over the owner's.
   - Settings shows a person "Using Dave's key" or "Your key".
   - People can't see or copy the owner's key values. The API never returns key values to anyone.
@@ -214,10 +217,12 @@ package's `user_id` from the row and pass it down.
 - **Settings → People** (owner only, hidden until there's a second person or the owner taps
   **Add a person**):
   - the list of people, with when each was last active
-  - Add, Share invite, Remove
-  - Remove asks first, then deletes that person's packages, emails, devices and settings
-- **Settings → Account:** your name, forwarding address, an optional password for the web,
-  Sign out, and a list of signed-in devices you can sign out of.
+  - Add, Share invite, Remove, Restore
+  - Remove asks first, then disables the person for 30 days: their sessions end, their forwarding
+    address rejects mail, their packages stop being polled. Restore undoes it within the 30 days.
+    After that, the cron deletes their packages, emails, devices and settings.
+- **Settings → Account:** your name, forwarding address, Sign out, and a list of signed-in
+  devices you can sign out of.
 - **Settings → Keys:** per key, "Using <owner>'s key" or "Your key", with a button to add your
   own key or remove it.
 - **Copy:** keep it minimal, like the rest of Settings: labels, no paragraphs.
@@ -229,8 +234,8 @@ package's `user_id` from the row and pass it down.
    and confirm the live server behaves the same.
 2. **Sessions, people and addresses.** Sessions table and bearer tokens (basic auth with
    `APP_PASSWORD` still works), per-user passwords, users and invites API, per-user forwarding
-   addresses and the catch-all, per-user settings with shared keys, per-user Gmail script key.
-   Web: username field and People in Settings.
+   addresses and the catch-all, per-user settings with shared keys, per-user Gmail script key,
+   disable and 30-day delete.
 3. **Sign in with Apple.** Turn on the capability (owner), `/api/auth/apple`, the app's sign-in
    and join screens, invite links.
 4. **App screens.** People, Account, keys labels. TestFlight build.
@@ -240,11 +245,12 @@ package's `user_id` from the row and pass it down.
 Phases 1 and 2 each end with a deploy, and Dave gives the OK for each. Phase 1 is the largest
 and touches nearly every query; the rest is mostly new code.
 
-## Decisions to make
+## Decisions (Dave, 2026-12-06)
 
-- **Remove a person:** delete their data right away, or disable them for 30 days first? The plan
-  says delete, after a confirmation.
-- **Key sharing:** one switch for all keys, or one per key? The plan says one switch.
-- **Address format:** `pkg-<random>`, or the person's name (`mom-<random>`)?
-- **The web page for friends:** do friends need it at all, or are the apps enough? If the apps
-  are enough, per-user passwords exist only for App Review.
+- **Remove a person:** disable for 30 days, then delete. Restore works until then.
+- **Key sharing:** one switch per key.
+- **Address format:** the person's first name or email prefix, plus a random part.
+- **Web page:** owner only. Friends use the apps. Per-user passwords exist for the App Review
+  account (and as a fallback sign-in in the apps).
+
+Milestone before this work: git tag `single-user`.
