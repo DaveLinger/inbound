@@ -3,6 +3,7 @@
 // access controls). Registering a number spends one quota credit, once; reading
 // its tracking afterwards does not re-register it. New accounts get 200 credits
 // one time, so the poller only registers numbers it can't track directly.
+import { NOTICE } from "./pickup.ts";
 import type { CarrierId, ShipmentStatus, TrackingEvent, TrackingResult } from "./types.ts";
 
 const BASE = "https://api.17track.net/track/v2.4";
@@ -102,7 +103,10 @@ export function mapTrackInfo(carrier: CarrierId, number: string, item: any): Tra
       seen.add(key);
       events.push({
         timestamp,
-        status: OUT_FOR_DELIVERY.test(description) ? "out_for_delivery" : statusOf(e.sub_status ?? undefined),
+        status: OUT_FOR_DELIVERY.test(description) ? "out_for_delivery"
+          // "The package will be delivered to your Access Point": a heads-up, filed under Delivered.
+          : NOTICE.test(description) && /^Delivered|^AvailableForPickup/.test(e.sub_status ?? "") ? "in_transit"
+          : statusOf(e.sub_status ?? undefined),
         description,
         location: e.location?.trim() || undefined,
         carrierCode: e.sub_status ?? undefined,

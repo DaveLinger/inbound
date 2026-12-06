@@ -65,7 +65,7 @@ export interface EventRow {
 const now = () => new Date().toISOString();
 
 /** How far along each status is, so an email can't move a package back. */
-const STAGE: Record<ShipmentStatus, number> = { unknown: 0, label_created: 1, in_transit: 2, exception: 2, out_for_delivery: 3, delivered: 4 };
+const STAGE: Record<ShipmentStatus, number> = { unknown: 0, label_created: 1, in_transit: 2, exception: 2, out_for_delivery: 3, ready_for_pickup: 4, delivered: 5 };
 
 /** History wording for an email that gave a status but no words of its own. */
 const STATUS_WORDS: Record<ShipmentStatus, string> = {
@@ -74,6 +74,7 @@ const STATUS_WORDS: Record<ShipmentStatus, string> = {
   in_transit: "In transit",
   exception: "Delivery problem",
   out_for_delivery: "Out for delivery",
+  ready_for_pickup: "Ready for pickup",
   delivered: "Delivered",
 };
 

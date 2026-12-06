@@ -26,6 +26,8 @@ export interface NotifyEvent {
   etaWindow?: string | null;
   prevEta?: string | null;
   merchant?: string | null;
+  /** A delivered event that's really "waiting at a pickup point". */
+  pickup?: boolean;
   /** For amazon: signed_out or challenge. */
   detail?: string;
 }
@@ -78,11 +80,12 @@ export function detect(s: ShipmentLike, prev: Seen | undefined): NotifyEvent | n
   if (!prev) return s.created_via === "email" ? { kind: "newPackage", ...base } : null;
   if (s.status !== prev.status) {
     if (s.status === "out_for_delivery") return { kind: "outForDelivery", ...base };
-    if (s.status === "delivered") return { kind: "delivered", ...base };
+    if (s.status === "delivered") return { kind: "delivered", ...base, ...(s.status_text === "Ready for pickup" ? { pickup: true } : {}) };
+    if (s.status === "ready_for_pickup") return prev.status === "delivered" ? null : { kind: "delivered", ...base, pickup: true };
     if (s.status === "exception") return { kind: "problem", ...base };
     if (s.status === "in_transit" && (prev.status === "label_created" || prev.status === "unknown")) return { kind: "shipped", ...base };
   }
-  const moving = s.status !== "delivered" && s.status !== "out_for_delivery";
+  const moving = s.status !== "delivered" && s.status !== "out_for_delivery" && s.status !== "ready_for_pickup";
   if (moving && prev.eta_date && s.eta_date && prev.eta_date !== s.eta_date) return { kind: "dateChanged", ...base, prevEta: prev.eta_date };
   return null;
 }
@@ -206,7 +209,7 @@ function line(e: NotifyEvent, tz: string, now: Date): string {
     case "outForDelivery":
       return e.etaWindow ? `Out for delivery · ${windowText(e.etaWindow)}` : "Out for delivery";
     case "delivered":
-      return "Delivered";
+      return e.pickup ? "Ready for pickup" : "Delivered";
     case "problem":
       return e.statusText || "Delivery problem";
     case "dateChanged":
@@ -251,7 +254,8 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
     threadId: e.shipmentId ?? e.kind,
     // A newer notification about the same package replaces the older one.
     collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind === "service" ? `svc-${e.title}`.slice(0, 64) : e.kind,
-    category: e.shipmentId ? (e.kind === "delivered" ? "delivered" : "package") : undefined,
+    // Waiting at a pickup point: Open, not Archive (you still have to go get it).
+    category: e.shipmentId ? (e.kind === "delivered" && !e.pickup ? "delivered" : "package") : undefined,
     data: e.shipmentId ? { shipmentId: e.shipmentId } : undefined,
   };
 }

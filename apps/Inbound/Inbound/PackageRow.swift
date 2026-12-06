@@ -42,6 +42,9 @@ struct PackageRow: View {
         return VStack(spacing: 0) {
             if s.isDelivered {
                 Image(systemName: "checkmark").font(.system(size: 24, weight: .semibold))
+            } else if s.isAtPickup {
+                Image(systemName: "checkmark").font(.system(size: 24, weight: .semibold))
+                Text("PICKUP").font(.system(size: 10, weight: .bold)).tracking(1)
             } else if let d {
                 Text(d < 0 ? "!" : "\(d)").font(.system(size: 30, weight: .regular, design: .rounded))
                 Text(d < 0 ? "LATE" : d == 0 ? "TODAY" : d == 1 ? "DAY" : "DAYS")

@@ -102,6 +102,11 @@ struct PackageView: View {
                         Text(at.formatted(.dateTime.month(.abbreviated).day())).font(.subheadline.weight(.semibold))
                     }
                 }
+            } else if s.isAtPickup {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill").font(.title2)
+                    Text("Pick up").font(.subheadline.weight(.semibold))
+                }
             } else {
                 let n = d.offset(s)
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
@@ -257,7 +262,7 @@ struct TodayRow: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text((s.status == "out_for_delivery" ? "Out for delivery" : "Arriving today") + (s.etaWindow.map { " · " + Fmt.window($0) } ?? ""))
+                Text(s.isAtPickup ? "Ready for pickup" : (s.status == "out_for_delivery" ? "Out for delivery" : "Arriving today") + (s.etaWindow.map { " · " + Fmt.window($0) } ?? ""))
                     .font(.caption).lineLimit(1).opacity(0.85)
             }
             Spacer(minLength: 4)

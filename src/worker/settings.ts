@@ -17,7 +17,7 @@ import { ensureSchema } from "./migrate.ts";
 /** Encrypted; the API never returns them. */
 const SECRET = ["ANTHROPIC_API_KEY", "FEDEX_CLIENT_ID", "FEDEX_CLIENT_SECRET", "UPS_CLIENT_ID", "UPS_CLIENT_SECRET", "USPS_CLIENT_ID", "USPS_CLIENT_SECRET", "SEVENTEEN_TRACK_KEY"] as const;
 /** Plain text; shown in the apps. */
-const PLAIN = ["INGEST_ADDRESS", "FORWARDER", "OWNER_NAME"] as const;
+const PLAIN = ["INGEST_ADDRESS", "FORWARDER", "OWNER_NAME", "PICKUP_IS_DELIVERED"] as const;
 
 type SecretName = (typeof SECRET)[number];
 type PlainName = (typeof PLAIN)[number];
@@ -35,7 +35,7 @@ export const SERVICES = {
 } as const;
 export type Service = keyof typeof SERVICES;
 
-export const VALUES = { owner_name: "OWNER_NAME", forwarder: "FORWARDER", ingest_address: "INGEST_ADDRESS" } as const satisfies Record<string, PlainName>;
+export const VALUES = { owner_name: "OWNER_NAME", forwarder: "FORWARDER", ingest_address: "INGEST_ADDRESS", pickup_is_delivered: "PICKUP_IS_DELIVERED" } as const satisfies Record<string, PlainName>;
 export type ValueField = keyof typeof VALUES;
 
 /** withSettings keeps the Worker's own env here, to tell secrets from saved settings. */
@@ -201,6 +201,12 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
     if (!(field in b)) continue;
     if (fromEnv(env, n)) throw new SettingsError("This is set on the server. Change it there.", field, 409);
     const v = b[field];
+    if (field === "pickup_is_delivered") {
+      // Unset means yes, so only "no" is saved.
+      if (v !== null && typeof v !== "boolean") throw new SettingsError("Expected true or false.", field);
+      writes.push({ name: n, value: v === false ? "0" : null });
+      continue;
+    }
     const s = typeof v === "string" ? v.trim() : "";
     if (s && (field === "forwarder" || field === "ingest_address") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
       throw new SettingsError("That doesn't look like an email address.", field);
@@ -227,6 +233,18 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
       db
         .prepare("UPDATE shipments SET aggregator = NULL, next_poll_at = ? WHERE carrier = ? AND aggregator = 'web' AND archived_at IS NULL AND status != 'delivered'")
         .bind(ts, c),
+    );
+  }
+  // Packages waiting at a pickup point now: shown the new way right away.
+  if ("pickup_is_delivered" in b && !fromEnv(env, "PICKUP_IS_DELIVERED")) {
+    stmts.push(
+      b.pickup_is_delivered === false
+        ? db
+            .prepare("UPDATE shipments SET status = 'ready_for_pickup', delivered_at = NULL, next_poll_at = ?, updated_at = ? WHERE status = 'delivered' AND status_text = 'Ready for pickup' AND archived_at IS NULL")
+            .bind(ts, ts)
+        : db
+            .prepare("UPDATE shipments SET status = 'delivered', delivered_at = COALESCE(last_event_at, updated_at), next_poll_at = NULL, updated_at = ? WHERE status = 'ready_for_pickup'")
+            .bind(ts),
     );
   }
   await db.batch(stmts);

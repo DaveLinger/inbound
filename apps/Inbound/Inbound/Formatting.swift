@@ -66,6 +66,7 @@ nonisolated enum Fmt {
         }
         if s.isDelivered { return "Delivered" }
         if s.status == "out_for_delivery" { return "Out for delivery" }
+        if s.isAtPickup { return "Ready for pickup" }
         if let eta = s.etaDate { return (s.isOutbound ? "Arrives " : "Delivered by ") + weekday(eta) }
         return "Delivery date unknown"
     }
@@ -134,6 +135,7 @@ nonisolated enum Fmt {
     static func progress(_ s: Shipment) -> Double? {
         if s.isDelivered { return 1 }
         if s.status == "out_for_delivery" { return 0.9 }
+        if s.isAtPickup { return 0.95 }
         guard let eta = s.etaDate, s.status != "label_created", s.status != "exception" else { return nil }
         if let d = daysUntil(eta), d <= 0 { return 0.9 }
         guard var end = day(eta) else { return nil }

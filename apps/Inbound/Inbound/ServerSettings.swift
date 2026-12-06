@@ -19,6 +19,8 @@ struct ServerSettings: Decodable {
     }
     struct Values: Decodable {
         var ownerName, forwarder, ingestAddress: Value
+        /// Missing on servers from before the setting.
+        var pickupIsDelivered: Value?
     }
     var keys: Keys
     var values: Values

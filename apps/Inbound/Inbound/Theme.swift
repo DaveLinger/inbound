@@ -31,12 +31,13 @@ struct Tint {
 
 /// Where a package stands, for the status tag shown when carrier colors are off.
 enum StatusKind {
-    case label, transit, outForDelivery, delivered, problem
+    case label, transit, outForDelivery, pickup, delivered, problem
 
     static func of(_ s: Shipment) -> StatusKind {
         if s.isDelivered { return .delivered }
         if s.status == "exception" { return .problem }
         if s.status == "out_for_delivery" { return .outForDelivery }
+        if s.isAtPickup { return .pickup }
         if let d = Fmt.daysUntil(s.etaDate), d < 0 { return .problem }
         if s.status == "label_created" { return .label }
         return .transit
@@ -47,6 +48,7 @@ enum StatusKind {
         case .label: "Label created"
         case .transit: "In transit"
         case .outForDelivery: "Out for delivery"
+        case .pickup: "Ready for pickup"
         case .delivered: "Delivered"
         case .problem: s.status == "exception" ? "Exception" : "Late"
         }
@@ -57,6 +59,7 @@ enum StatusKind {
         case .label: Color(light: 0x5c5850, dark: 0xb8b0a5)
         case .transit: Color(light: 0x2e5c70, dark: 0xb0ccd8)
         case .outForDelivery: Color(light: 0x8a5a00, dark: 0xf3c577)
+        case .pickup: Color(light: 0x1f6660, dark: 0xa6d6cf)
         case .delivered: Color(light: 0x2f6b3a, dark: 0xafceae)
         case .problem: Color(light: 0xa1352b, dark: 0xf1afa9)
         }

@@ -7,6 +7,8 @@ export interface Env {
   FORWARDER?: string;
   /** The user's name; helps spot gifts shipping to someone else. */
   OWNER_NAME?: string;
+  /** "0": a package at a pickup point shows as ready for pickup instead of delivered. */
+  PICKUP_IS_DELIVERED?: string;
   ANTHROPIC_API_KEY?: string;
   FEDEX_CLIENT_ID?: string;
   FEDEX_CLIENT_SECRET?: string;

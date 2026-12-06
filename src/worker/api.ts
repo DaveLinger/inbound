@@ -32,7 +32,7 @@ import type { Env } from "./env.ts";
 import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
 import { parseClientUpdate } from "./client-update.ts";
 import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
-import { lookupImportedOnce, pollDue, pollOne } from "./poll.ts";
+import { lookupImportedOnce, pickupRule, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 import { trackingNote } from "./tracking-note.ts";
 import { detectService } from "./notify-core.ts";
@@ -329,10 +329,11 @@ app.post("/api/shipments/:id/web-read", async (c) => {
     if (read.error === "challenge") await setClientState(c.env.DB, "web", "challenge", s.carrier);
     return c.json({ ok: false, error: read.error, stop: read.error === "challenge" });
   }
-  const changed = await applyWebRead(c.env.DB, s, read.result);
+  const result = pickupRule(c.env, read.result);
+  const changed = await applyWebRead(c.env.DB, s, result);
   await setClientState(c.env.DB, "web", "ok", s.carrier);
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
-  return c.json({ ok: true, changed, status: read.result.status, status_text: read.result.statusText, eta_date: read.result.etaDate ?? null, stop: false });
+  return c.json({ ok: true, changed, status: result.status, status_text: result.statusText, eta_date: result.etaDate ?? null, stop: false });
 });
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
 

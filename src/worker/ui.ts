@@ -375,6 +375,7 @@ function statusLine(s) {
   if (s.archived_at) return s.delivered_at ? "Delivered " + rel(s.delivered_at) : "Archived " + rel(s.archived_at);
   if (s.status === "delivered") return "Delivered";
   if (s.status === "out_for_delivery") return "Out for delivery";
+  if (s.status === "ready_for_pickup") return "Ready for pickup";
   if (s.eta_date) return (s.direction === "outbound" ? "Arrives " : "Delivered by ") + dayName(s.eta_date);
   return "Delivery date unknown";
 }
@@ -398,6 +399,7 @@ async function load() {
 function progress(s, startedAt) {
   if (s.status === "delivered") return { pct: 100, transit: 1 };
   if (s.status === "out_for_delivery") return { pct: 90, transit: 1 };
+  if (s.status === "ready_for_pickup") return { pct: 95, transit: 1 };
   if (!s.eta_date || s.status === "label_created" || s.status === "exception") return null;
   // Due today (or overdue): carriers don't always say "out for delivery", and manual dates never do.
   if (daysUntil(s.eta_date) <= 0) return { pct: 90, transit: 1 };
@@ -411,7 +413,7 @@ function progress(s, startedAt) {
 
 function rowHtml(s) {
     const d = daysUntil(s.eta_date);
-    const badge = s.status === "delivered" ? "<b>✓</b>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
+    const badge = s.status === "delivered" ? "<b>✓</b>" : s.status === "ready_for_pickup" ? "<b>✓</b><small>PICKUP</small>" : d === null ? "<b>–</b>" : d < 0 ? "<b>!</b><small>LATE</small>" : d === 0 ? "<b>0</b><small>TODAY</small>" : "<b>" + d + "</b><small>DAY" + (d === 1 ? "" : "S") + "</small>";
     const pr = s.status === "delivered" ? null : progress(s, s.started_at);
     return '<div class="row ' + esc(s.direction) + " c-" + esc(s.carrier || "other") + (s.status === "delivered" ? " delivered" : "") + (s.id === selected ? " sel" : "") + '" data-id="' + esc(s.id) + '"' + (pr && pr.pct > 0 ? ' style="--p:' + pr.pct + '%" title="' + pr.pct + '% of the way"' : "") + ">" +
       '<div class="days">' + badge + '</div><div>' +
@@ -558,6 +560,7 @@ function hero(s) {
     return ["done", out ? "Delivered to recipient" : "Delivered", when || detail];
   }
   if (s.status === "exception") return ["alert", "Delivery exception", s.status_text || "Check the carrier for details"];
+  if (s.status === "ready_for_pickup") return ["pin", "Ready for pickup", s.last_location ? place(s.last_location) : detail];
   if (s.status === "out_for_delivery") return ["pin", "Out for delivery", win ? "Expected " + win : detail || "Arriving today"];
   if (s.eta_date) {
     const d = daysUntil(s.eta_date);
@@ -583,7 +586,7 @@ function pollNote(s, carrier) {
   return '<div class="err small">' + esc(e) + "</div>";
 }
 
-const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery: 2, delivered: 3 };
+const STAGE = { label_created: 0, in_transit: 1, exception: 1, out_for_delivery: 2, ready_for_pickup: 2, delivered: 3 };
 
 async function showDetail(id) {
   selected = id;
@@ -628,7 +631,7 @@ async function showDetail(id) {
     '<div class="hero' + exc + '">' + icon(ic) + "<div><b>" + esc(head) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div></div>" +
     '<div class="progress' + exc + '">' + [0, 1, 2, 3].map((k) =>
       k === 1 && stage === 1 && pr && pr.transit < 1 ? '<i class="part" style="--f:' + Math.round(pr.transit * 100) + '%"></i>' : "<i" + (k <= stage ? ' class="on"' : "") + "></i>").join("") + "</div>" +
-    '<div class="steps">' + ["Label", "Shipped", "Out for delivery", "Delivered"].map((t, k) => "<span" + (k === stage ? ' class="on"' : "") + ">" + t + "</span>").join("") + "</div>" +
+    '<div class="steps">' + ["Label", "Shipped", s.status === "ready_for_pickup" ? "Ready for pickup" : "Out for delivery", "Delivered"].map((t, k) => "<span" + (k === stage ? ' class="on"' : "") + ">" + t + "</span>").join("") + "</div>" +
     '<div class="actions">' +
       (s.status !== "delivered" ? '<button class="main" data-act="delivered">' + icon("check") + "Mark delivered</button>" : "") +
       '<button data-act="refresh">' + icon("refresh") + "Refresh</button>" +
@@ -877,6 +880,7 @@ async function showSettings() {
   $("#detail").innerHTML = '<h2>Settings</h2><div class="settings">' +
     attentionCard(st) + '<div class="card" id="s-server"></div>' + emailCard(set, st) + keysCard(set) + devicesCard(st) + problemsCard(st) + spendCard(st) + emailsCard(emails) +
     '<form class="signout" method="post" action="/logout"><button type="submit">Sign out of this browser</button></form></div>';
+  lastSettings = set;
   renderServerCard(st);
   wireSettings(set);
 }
@@ -893,7 +897,22 @@ function renderServerCard(st) {
   el.innerHTML = "<h3>Server</h3>" + r2("Version", "<b>" + esc(v) + "</b>") + upd +
     r2("Notifications", devices ? devices + (devices === 1 ? " device" : " devices") : "No devices yet. Turn them on in the iPhone or Mac app.") +
     r2("Auto-archive", "Delivered packages after " + esc(st.auto_archive_days) + (st.auto_archive_days === 1 ? " day" : " days")) +
+    pickupRow() +
     (st.carrier_env && st.carrier_env !== "production" ? r2("Carrier APIs", esc(st.carrier_env), "bad") : "");
+  // Wired here: this card is drawn again when the update check comes back.
+  el.querySelectorAll("[data-pickup]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await saveSetting({ pickup_is_delivered: b.dataset.pickup === "1" }); } catch (e) { b.disabled = false; b.textContent = e.message; }
+  });
+}
+
+/** Waiting at a pickup point: delivered, or its own "Ready for pickup" step. */
+function pickupRow() {
+  const v = lastSettings && lastSettings.values.pickup_is_delivered;
+  if (!v) return "";
+  const on = v.value !== "0";
+  const btn = v.locked ? '<span class="muted" title="Set on the server">Server</span>' : '<button class="act" data-pickup="' + (on ? "0" : "1") + '">Change</button>';
+  return r2("At a pickup point", on ? "Counts as delivered" : "Shows as ready for pickup", "", btn);
 }
 
 function emailCard(set, st) {
@@ -991,7 +1010,7 @@ function inlineForm(slot, fields, onSave) {
   };
 }
 
-let lastSettings;
+var lastSettings;
 // The Gmail script: three steps and the script itself, filled in for this server.
 async function toggleGmailPanel(btn) {
   const p = $("#gmail-panel");
@@ -1096,16 +1115,16 @@ async function showDashboard() {
   try { dash = await api("/api/dashboard"); renderDashboard(); } catch {}
 }
 
-/** Day offset a package is due (0 = today), counting out-for-delivery as today. */
+/** Day offset a package is due (0 = today), counting out-for-delivery and waiting at a pickup point as today. */
 function dueIn(s) {
-  if (s.status === "out_for_delivery") return 0;
+  if (s.status === "out_for_delivery" || s.status === "ready_for_pickup") return 0;
   return daysUntil(s.eta_date);
 }
 
 function dashModel() {
   const all = shipments.filter((s) => dir === "all" || s.direction === dir);
   const open = all.filter((s) => s.status !== "delivered");
-  const late = open.filter((s) => s.status !== "out_for_delivery" && dueIn(s) !== null && dueIn(s) < 0);
+  const late = open.filter((s) => dueIn(s) !== null && dueIn(s) < 0);
   const byDay = [0, 1, 2, 3, 4, 5, 6].map((k) => open.filter((s) => dueIn(s) === k));
   const today = byDay[0].length, week = byDay.reduce((a, d) => a + d.length, 0);
   return {

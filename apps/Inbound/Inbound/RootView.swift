@@ -333,6 +333,19 @@ struct SettingsView: View {
             } footer: {
                 Text("Forward shipping and order emails here and Inbound adds the packages.")
             }
+            if let pickup = set.values.pickupIsDelivered {
+                Section {
+                    Toggle("Pickup point counts as delivered", isOn: Binding(
+                        get: { pickup.value != "0" },
+                        set: { on in Task { try? await model.saveSettings(["pickup_is_delivered": on]); await model.load() } }
+                    ))
+                    .disabled(pickup.locked)
+                } header: {
+                    Text("Tracking")
+                } footer: {
+                    Text("Off: a package waiting at a pickup point shows as Ready for pickup.")
+                }
+            }
             Section("Server keys") {
                 ForEach(KeyService.allCases) { s in
                     KeyRow(service: s, state: set.key(s)) { editingSetting = .key(s) }

@@ -8,9 +8,9 @@ nonisolated struct Days {
     /// Still on the way.
     var pending: [Shipment] { list.filter { !$0.isDelivered && $0.archivedAt == nil } }
 
-    /// Days from today to the package's date; out for delivery always counts as today.
+    /// Days from today to the package's date; out for delivery and waiting at a pickup point count as today.
     func offset(_ s: Shipment) -> Int? {
-        if s.status == "out_for_delivery" { return 0 }
+        if s.status == "out_for_delivery" || s.isAtPickup { return 0 }
         return Fmt.daysUntil(s.etaDate, from: now)
     }
 

@@ -30,6 +30,8 @@ nonisolated struct Shipment: Codable, Identifiable, Hashable {
 
     var isOutbound: Bool { direction == "outbound" }
     var isDelivered: Bool { status == "delivered" }
+    /// Waiting at a pickup point (when the server's setting doesn't count that as delivered). Never late.
+    var isAtPickup: Bool { status == "ready_for_pickup" }
 
     /// Item list from an app's read of Amazon (stored as a JSON string).
     var itemList: [ShipmentItem] {

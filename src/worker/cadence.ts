@@ -10,6 +10,8 @@ export function nextPollDelay(status: ShipmentStatus, etaDate: string | null, cr
   if (now - Date.parse(createdAt) > 45 * 24 * HOUR) return null; // give up after 45 days
   if (status === "out_for_delivery") return 20 * MIN;
   if (status === "exception") return 2 * HOUR;
+  // Arrived; only being collected (or sent back) changes it.
+  if (status === "ready_for_pickup") return 6 * HOUR;
   if (status === "label_created" || status === "unknown") return 6 * HOUR;
   if (etaDate) {
     const daysOut = (Date.parse(`${etaDate}T23:59:59Z`) - now) / (24 * HOUR);

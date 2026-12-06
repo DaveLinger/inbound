@@ -12,6 +12,12 @@ import {
 import { HOUR, nextPollDelay } from "./cadence.ts";
 import { applyTracking, clearServiceProblem, dueShipments, handToApps, recordPollError, setAggregator, setClientState, type Shipment } from "./db.ts";
 import { WEB_CARRIERS } from "../carriers/web-read.ts";
+import { applyPickup, pickupIsDelivered } from "../carriers/pickup.ts";
+
+/** A package at a pickup point, read the way the setting says. */
+export function pickupRule(env: CarrierEnv, r: TrackingResult): TrackingResult {
+  return applyPickup(r, pickupIsDelivered((env as { PICKUP_IS_DELIVERED?: string }).PICKUP_IS_DELIVERED));
+}
 
 function at(delay: number | null): string | null {
   return delay === null ? null : new Date(Date.now() + delay).toISOString();
@@ -38,6 +44,7 @@ function worthFallback(s: Shipment): boolean {
 
 async function viaSeventeen(
   db: D1Database,
+  env: CarrierEnv,
   agg: SeventeenTrack,
   s: Shipment & { carrier: CarrierId; tracking_number: string },
   why: string,
@@ -48,12 +55,13 @@ async function viaSeventeen(
       await agg.register(s.carrier, s.tracking_number);
       await setAggregator(db, s.id, "17track");
     }
-    const r = await agg.track(s.carrier, s.tracking_number);
-    if (!r) {
+    const found = await agg.track(s.carrier, s.tracking_number);
+    if (!found) {
       // Registered; 17TRACK fetches from the carrier in the background.
       await recordPollError(db, s.id, `17TRACK: no data yet (${why})`, at(HOUR));
       return { ...base, ok: false, error: "17TRACK: no data yet" };
     }
+    const r = pickupRule(env, found);
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
     await clearServiceProblem(db, "17track");
     return { ...base, ok: true, changed, status: r.status };
@@ -101,11 +109,11 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
   }
   const agg = opts.allowFallback === false ? undefined : seventeenTrackFrom(env);
-  if (agg && s.aggregator === "17track") return viaSeventeen(db, agg, t, "registered");
+  if (agg && s.aggregator === "17track") return viaSeventeen(db, env, agg, t, "registered");
 
   if (!adapter) {
     const error = `${s.carrier.toUpperCase()} API credentials not configured`;
-    if (agg && worthFallback(s)) return viaSeventeen(db, agg, t, error);
+    if (agg && worthFallback(s)) return viaSeventeen(db, env, agg, t, error);
     if (toApps) {
       await handToApps(db, s.id);
       return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
@@ -115,7 +123,7 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     return { id: s.id, title: s.title, ok: false, error };
   }
   try {
-    const r = await adapter.track(s.tracking_number);
+    const r = pickupRule(env, await adapter.track(s.tracking_number));
     const why = opts.reject?.(r);
     if (why) {
       await recordPollError(db, s.id, why, null);
@@ -133,7 +141,7 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     if ((status === 401 || status === 403) && s.carrier !== "usps") await setClientState(db, `key:${s.carrier}`, "rejected", msg.slice(0, 300));
     // Access denied (USPS Tracking Access Controls) won't fix itself: use the fallback.
     // A 404 usually just means "not in the carrier's system yet", so it doesn't spend a credit.
-    if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, agg, t, msg);
+    if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, env, agg, t, msg);
     if ((status === 401 || status === 403) && toApps) {
       await handToApps(db, s.id);
       return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app", via: "carrier" };

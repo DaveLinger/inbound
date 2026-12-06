@@ -93,6 +93,7 @@ enum IntentData {
         let window = s.etaWindow.map { " · " + Fmt.window($0) } ?? ""
         if s.isDelivered || s.archivedAt != nil { return Fmt.statusLine(s) }
         if s.status == "out_for_delivery" { return "Out for delivery" + window }
+        if s.isAtPickup { return "Ready for pickup" }
         if s.status == "exception" { return s.statusText ?? "Delivery problem" }
         if let d = Fmt.daysUntil(s.etaDate) {
             if d < 0 { return "Late, was due " + Fmt.weekday(s.etaDate!) }

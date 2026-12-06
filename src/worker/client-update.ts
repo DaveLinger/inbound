@@ -12,7 +12,7 @@ export type ClientSource = (typeof CLIENT_SOURCES)[number];
 export const CLIENT_ERRORS = ["signed_out", "challenge", "unreadable", "not_found"] as const;
 export type ClientError = (typeof CLIENT_ERRORS)[number];
 
-const STATUSES: ShipmentStatus[] = ["label_created", "in_transit", "out_for_delivery", "delivered", "exception", "unknown"];
+const STATUSES: ShipmentStatus[] = ["label_created", "in_transit", "out_for_delivery", "ready_for_pickup", "delivered", "exception", "unknown"];
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
 
 export interface ClientEvent {

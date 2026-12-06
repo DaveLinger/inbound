@@ -7,6 +7,8 @@ export type ShipmentStatus =
   | "label_created"
   | "in_transit"
   | "out_for_delivery"
+  /** Waiting at a pickup point (when the pickup setting doesn't count that as delivered). */
+  | "ready_for_pickup"
   | "delivered"
   | "exception"
   | "unknown";
