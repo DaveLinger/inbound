@@ -183,7 +183,19 @@ app.patch("/api/shipments/:id", async (c) => {
   if (patch.title !== undefined) patch.title_locked = 1;
   // Any edit means you've looked at it: the "review" tag goes (the apps don't send this field).
   if (patch.needs_review === undefined) patch.needs_review = 0;
-  const s = await updateShipment(c.env.DB, c.req.param("id"), patch);
+  // A new number or carrier starts tracking over: check it now, through the usual carrier → 17TRACK → apps order.
+  // (The edit forms send every field, so only a real change counts.)
+  const before = await getShipment(c.env.DB, c.req.param("id"));
+  const retrack =
+    !!before &&
+    ((!!patch.tracking_number && patch.tracking_number !== before.tracking_number) ||
+      (patch.carrier !== undefined && patch.carrier !== null && patch.carrier !== before.carrier));
+  if (retrack) patch.next_poll_at = new Date().toISOString();
+  let s = await updateShipment(c.env.DB, c.req.param("id"), patch);
+  if (s && retrack && s.carrier && s.tracking_number && !s.archived_at) {
+    await pollOne(c.env.DB, c.env, s);
+    s = await getShipment(c.env.DB, s.id);
+  }
   // Your own edit (a new date, say) isn't news to send you.
   if (s) await markSeen(c.env.DB, s.id);
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
