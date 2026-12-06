@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { detectCarriers, normalizeTrackingNumber, type CarrierId } from "../carriers/index.ts";
 import { passesChecksum } from "../carriers/checksum.ts";
 import {
@@ -27,6 +27,7 @@ import {
   lastEmailFrom,
   serviceProblems,
   OWNER,
+  asUid,
   type EditableField,
   type Uid,
 } from "./db.ts";
@@ -40,7 +41,26 @@ import { lookupImportedOnce, pickupRule, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 import { trackingNote } from "./tracking-note.ts";
 import { detectService } from "./notify-core.ts";
-import { clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
+import { basicPassword, bearerToken, clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
+import {
+  addPerson,
+  createInvite,
+  disablePerson,
+  endSession,
+  endSessionByHash,
+  fillAddresses,
+  getPerson,
+  listPeople,
+  listSessions,
+  PeopleError,
+  personByPassword,
+  personBySession,
+  renamePerson,
+  restorePerson,
+  setPassword,
+  startSession,
+  touchPerson,
+} from "./people.ts";
 import { GMAIL_SCRIPT_SENDER, gmailScript } from "./gmail-script.ts";
 import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError, withSettings } from "./settings.ts";
@@ -48,8 +68,12 @@ import { deviceCount, markSeen, notifyChanges, ownsDevice, parsePrefs, relayUrl,
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
 
-/** `uid` is the signed-in person; after sign-in, `c.env` carries their settings. */
-export const app = new Hono<{ Bindings: Env; Variables: { uid: Uid } }>();
+/**
+ * `uid` is the signed-in person; after sign-in, `c.env` carries their settings. `session` is the
+ * hash of the session token they signed in with, if any.
+ */
+type AppEnv = { Bindings: Env; Variables: { uid: Uid; session?: string } };
+export const app = new Hono<AppEnv>();
 
 app.get("/health", (c) => c.text("ok"));
 
@@ -80,27 +104,50 @@ app.post("/logout", (c) => {
 /**
  * The Gmail script sends each new shipping email here, raw, with its send-only key. It can't
  * read anything back. The same email twice (forwarding also on, a retry) is read once.
+ * The key names whose script it is: the owner's is bare, anyone else's is `<id>.<key>`.
  */
 app.post("/api/gmail", async (c) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
-  if (!(await gmailTokenMatches(c.req.header("x-inbound-key") ?? "", c.env.APP_PASSWORD))) return c.json({ error: "wrong key; copy the script from Settings again" }, 401);
+  const given = c.req.header("x-inbound-key") ?? "";
+  const m = /^(\d+)\.(.+)$/.exec(given);
+  const uid = m ? asUid(Number(m[1])) : OWNER;
+  const person = m ? await getPerson(c.env.DB, uid) : null;
+  const ok = m ? !!person && !person.disabled_at && (await gmailTokenMatches(m[2]!, c.env.APP_PASSWORD, uid)) : await gmailTokenMatches(given, c.env.APP_PASSWORD);
+  if (!ok) return c.json({ error: "wrong key; copy the script from Settings again" }, 401);
   const raw = await c.req.text();
   if (!raw.trim()) return c.json({ error: "send the raw email as the request body" }, 400);
-  // The script's key is the owner's (derived from APP_PASSWORD).
-  const env = await withSettings(c.env, OWNER);
+  const env = await withSettings(c.env, uid);
   const email = await parseRawEmail(raw, GMAIL_SCRIPT_SENDER, env.INGEST_ADDRESS ?? GMAIL_SCRIPT_SENDER);
-  const r = await ingestEmail(env, OWNER, email, { skipSenderCheck: true, dedupe: true });
+  const r = await ingestEmail(env, uid, email, { skipSenderCheck: true, dedupe: true });
   if (r.outcome === "created" || r.outcome === "updated") c.executionCtx.waitUntil(notifyChanges(env).catch((e) => console.error("notify", e)));
   return c.json({ outcome: r.outcome });
 });
 
-// Everything else needs the app password: basic auth (any username) or the web page's cookie.
+/**
+ * Who's asking. The owner: the server password (basic auth, any username) or the web page's
+ * cookie. Anyone else: a session token (Bearer), or a password the server generated for them.
+ */
+async function signedIn(req: Request, env: Env): Promise<{ uid: Uid; session?: string } | null> {
+  if (await isSignedIn(req, env.APP_PASSWORD!)) return { uid: OWNER };
+  const token = bearerToken(req);
+  if (token) {
+    const s = await personBySession(env.DB, token);
+    return s ? { uid: s.uid, session: s.hash } : null;
+  }
+  const given = basicPassword(req);
+  const uid = given ? await personByPassword(env.DB, given) : null;
+  return uid ? { uid } : null;
+}
+
+// Everything else needs signing in.
 app.use("*", async (c, next) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
-  if (await isSignedIn(c.req.raw, c.env.APP_PASSWORD)) {
-    // The server password is the owner's sign-in.
-    c.set("uid", OWNER);
-    c.env = await withSettings(c.env, OWNER);
+  const who = await signedIn(c.req.raw, c.env);
+  if (who) {
+    c.set("uid", who.uid);
+    if (who.session) c.set("session", who.session);
+    c.env = await withSettings(c.env, who.uid);
+    if (who.uid !== OWNER) c.executionCtx.waitUntil(touchPerson(c.env.DB, who.uid).catch(() => {}));
     return next();
   }
   // A browser opening a page goes to the sign-in page; API callers get a plain 401 (no
@@ -109,8 +156,113 @@ app.use("*", async (c, next) => {
   return c.json({ error: "Sign in first" }, 401);
 });
 
-// no-cache: always revalidate, so a deploy shows up on the next load.
-app.get("/", (c) => c.html(PAGE, 200, { "Cache-Control": "no-cache" }));
+// no-cache: always revalidate, so a deploy shows up on the next load. The web page is the owner's.
+app.get("/", (c) => (c.var.uid === OWNER ? c.html(PAGE, 200, { "Cache-Control": "no-cache" }) : c.text("Use the Inbound app.", 404)));
+
+// ---- Who's signed in, and their devices ----
+
+app.get("/api/me", async (c) => {
+  const p = await getPerson(c.env.DB, c.var.uid);
+  return c.json({ id: c.var.uid, name: c.var.uid === OWNER ? (c.env.OWNER_NAME ?? p?.name ?? "") : (p?.name ?? ""), is_owner: c.var.uid === OWNER, ingest_address: c.env.INGEST_ADDRESS ?? null });
+});
+
+/** A session token for this device, from whatever it signed in with. */
+app.post("/api/auth/token", async (c) => {
+  const b = await c.req.json<{ label?: unknown }>().catch(() => ({}) as { label?: unknown });
+  return c.json({ token: await startSession(c.env.DB, c.var.uid, typeof b.label === "string" ? b.label : null) });
+});
+app.get("/api/auth/sessions", async (c) => c.json(await listSessions(c.env.DB, c.var.uid)));
+app.delete("/api/auth/sessions/:id", async (c) => (await endSession(c.env.DB, c.var.uid, c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404)));
+/** Signs this device out (its session token stops working). */
+app.post("/api/auth/logout", async (c) => {
+  const hash = c.var.session;
+  if (hash) await endSessionByHash(c.env.DB, c.var.uid, hash);
+  return c.json({ ok: true });
+});
+
+// ---- People on this server: the owner's ----
+
+/** The owner's email domain, for new people's forwarding addresses. */
+async function emailDomain(env: Env): Promise<string | null> {
+  const a = (await withSettings(env, OWNER)).INGEST_ADDRESS;
+  return a?.includes("@") ? a.split("@")[1]!.toLowerCase() : null;
+}
+
+const peopleView = (p: Awaited<ReturnType<typeof listPeople>>[number]) => {
+  const removeAt = p.disabled_at ? new Date(Date.parse(p.disabled_at) + 30 * 86_400_000).toISOString() : null;
+  return {
+    id: p.id, name: p.name, is_owner: !!p.is_owner, ingest_address: p.ingest_address, created_at: p.created_at,
+    disabled_at: p.disabled_at, delete_after: removeAt, last_seen_at: p.last_seen_at,
+    signs_in_with_apple: !!p.apple_sub, has_password: !!p.password_hash, packages: p.packages, month_usd: p.month_usd,
+  };
+};
+
+app.use("/api/users/*", async (c, next) => (c.var.uid === OWNER ? next() : c.json({ error: "not found" }, 404)));
+app.use("/api/users", async (c, next) => (c.var.uid === OWNER ? next() : c.json({ error: "not found" }, 404)));
+
+app.get("/api/users", async (c) => {
+  // The owner's name and address live in their settings, not their users row.
+  const people = (await listPeople(c.env.DB)).map((p) => (p.is_owner ? { ...p, name: c.env.OWNER_NAME ?? p.name, ingest_address: c.env.INGEST_ADDRESS ?? null } : p));
+  return c.json(people.map(peopleView));
+});
+
+app.post("/api/users", async (c) => {
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({}) as { name?: unknown });
+  try {
+    const p = await addPerson(c.env.DB, typeof b.name === "string" ? b.name : "", await emailDomain(c.env));
+    return c.json(peopleView({ ...p, packages: 0, month_usd: 0 }), 201);
+  } catch (e) {
+    if (e instanceof PeopleError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
+});
+
+type Person = NonNullable<Awaited<ReturnType<typeof getPerson>>>;
+
+/** A /api/users/:id route: finds the person (404 if there's none) and turns a PeopleError into a 400. */
+const peopleRoute = (fn: (c: Context<AppEnv>, p: Person) => Promise<Response>) =>
+  async (c: Context<AppEnv>) => {
+    const id = Number(c.req.param("id"));
+    const p = Number.isInteger(id) && id > 0 ? await getPerson(c.env.DB, asUid(id)) : null;
+    if (!p) return c.json({ error: "not found" }, 404);
+    try {
+      return await fn(c, p);
+    } catch (e) {
+      if (e instanceof PeopleError) return c.json({ error: e.message }, 400);
+      throw e;
+    }
+  };
+
+app.patch("/api/users/:id", peopleRoute(async (c, p) => {
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({}) as { name?: unknown });
+  if (typeof b.name === "string") await renamePerson(c.env.DB, p.id, b.name);
+  return c.json(peopleView({ ...(await getPerson(c.env.DB, p.id))!, packages: 0, month_usd: 0 }));
+}));
+
+/** A new generated password (shown once), or `{ on: false }` to take it away. */
+app.post("/api/users/:id/password", peopleRoute(async (c, p) => {
+  const b = await c.req.json<{ on?: unknown }>().catch(() => ({}) as { on?: unknown });
+  return c.json({ password: await setPassword(c.env.DB, p.id, b.on !== false) });
+}));
+
+/** A one-time code (and a link the app opens) for someone's first sign-in. */
+app.post("/api/users/:id/invite", peopleRoute(async (c, p) => {
+  if (p.disabled_at) return c.json({ error: "Restore them first." }, 400);
+  const { code, expires_at } = await createInvite(c.env.DB, p.id);
+  const server = new URL(c.req.url).origin;
+  return c.json({ code, expires_at, link: `inbound://join?server=${encodeURIComponent(server)}&code=${code}` });
+}));
+
+/** Removes someone: disabled now, deleted after 30 days unless restored. */
+app.post("/api/users/:id/remove", peopleRoute(async (c, p) => {
+  await disablePerson(c.env.DB, p.id);
+  return c.json({ ok: true });
+}));
+
+app.post("/api/users/:id/restore", peopleRoute(async (c, p) => {
+  await restorePerson(c.env.DB, p.id);
+  return c.json({ ok: true });
+}));
 
 app.get("/api/shipments", async (c) => {
   return c.json(await listShipments(c.env.DB, c.var.uid, { archived: c.req.query("archived") === "1" }));
@@ -414,6 +566,11 @@ app.put("/api/settings", async (c) => {
     if (e instanceof SettingsError) return c.json({ error: e.message, field: e.field }, e.status);
     throw e;
   }
+  // A new email domain: people added before it get their forwarding addresses now.
+  if (c.var.uid === OWNER && body && typeof body === "object" && "ingest_address" in body) {
+    const domain = await emailDomain(c.env);
+    if (domain) await fillAddresses(c.env.DB, domain);
+  }
   return c.json(await describeSettings(await withSettings(c.env, c.var.uid), c.var.uid));
 });
 
@@ -431,10 +588,10 @@ app.get("/api/17track/quota", async (c) => {
 
 /** The Gmail script, filled in with this server's address and its send-only key. */
 app.get("/api/gmail/script", async (c) => {
-  // Its key is derived from the server password, so it files mail as the owner's.
-  if (c.var.uid !== OWNER) return c.json({ error: "not found" }, 404);
+  // Each person's script has their own key, so it files mail as theirs.
   const endpoint = new URL("/api/gmail", c.req.url).toString();
-  return c.text(gmailScript(endpoint, await gmailToken(c.env.APP_PASSWORD!)), 200, { "Cache-Control": "no-store" });
+  const key = c.var.uid === OWNER ? await gmailToken(c.env.APP_PASSWORD!) : `${c.var.uid}.${await gmailToken(c.env.APP_PASSWORD!, c.var.uid)}`;
+  return c.text(gmailScript(endpoint, key), 200, { "Cache-Control": "no-store" });
 });
 
 /** Replays a raw .eml (RFC 822) through the ingest pipeline, skipping the sender check. */

@@ -19,6 +19,7 @@ import {
 import type { Env } from "./env.ts";
 import { notifyChanges } from "./notify.ts";
 import { withSettings } from "./settings.ts";
+import { personByAddress } from "./people.ts";
 
 export interface IngestOutcome {
   outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error" | "duplicate";
@@ -180,10 +181,12 @@ export function needsReview(p: { confidence: string; trackingNumber?: string | n
 }
 
 /**
- * Whose forwarding address this is. Today that's the owner's: their saved address, or any
- * address when none is set (a fresh server). Null rejects the email.
+ * Whose forwarding address this is: someone added to the server, or the owner (their saved
+ * address, or any address when none is set, as on a fresh server). Null rejects the email.
  */
 export async function recipientUser(env: Env, to: string): Promise<Uid | null> {
+  const person = await personByAddress(env.DB, to);
+  if (person !== null) return person;
   const owner = await withSettings(env, OWNER);
   if (!owner.INGEST_ADDRESS || to.toLowerCase() === owner.INGEST_ADDRESS.toLowerCase()) return OWNER;
   return null;

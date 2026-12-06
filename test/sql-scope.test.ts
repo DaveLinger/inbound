@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 
-const PER_PERSON = ["shipments", "emails", "devices", "ai_usage", "settings", "client_state", "notify_state"];
+const PER_PERSON = ["shipments", "emails", "devices", "ai_usage", "settings", "client_state", "notify_state", "sessions", "invites"];
 const TOUCHES = new RegExp(String.raw`\b(from|update|into|join)\s+(?:or\s+\w+\s+)?(${PER_PERSON.join("|")})\b`, "i");
 
 /** String and template literals in a source file; a template keeps its `${…}` parts, nested ones included. */

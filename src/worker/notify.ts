@@ -41,7 +41,7 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
   const [{ results: ships }, { results: seen }, { results: clients }] = await Promise.all([
     db.prepare(
       `SELECT user_id, id, title, status, eta_date, eta_window, status_text, direction, merchant, created_via, archived_at
-       FROM shipments WHERE /* all users */ archived_at IS NULL`,
+       FROM shipments WHERE /* all users */ archived_at IS NULL AND user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)`,
     ).all<ShipmentLike & { user_id: number }>(),
     db.prepare("SELECT /* all users */ user_id, key, status, eta_date FROM notify_state").all<Seen & { user_id: number; key: string }>(),
     db.prepare("SELECT /* all users */ user_id, key, value, detail FROM client_state").all<{ user_id: number; key: string; value: string; detail: string | null }>(),
@@ -69,7 +69,9 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
 
   const pendingCount = (await db.prepare("SELECT COUNT(*) AS n FROM pending_notifications").first<{ n: number }>())?.n ?? 0;
   if (!events.length && !pendingCount) return { events: 0, sent: 0 };
-  const { results: devices } = await db.prepare("SELECT /* all users */ user_id, handle, name, prefs FROM devices").all<DeviceRow>();
+  const { results: devices } = await db
+    .prepare("SELECT /* all users */ user_id, handle, name, prefs FROM devices WHERE user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)")
+    .all<DeviceRow>();
   let sent = 0;
   for (const d of devices) {
     const prefs = parsePrefs(JSON.parse(d.prefs));

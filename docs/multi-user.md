@@ -1,6 +1,6 @@
 # Sharing a server (multi-user plan)
 
-Status: phase 1 (data model and scoping) built, not deployed. Phases 2–5 not started. Self-hosting stays the default and doesn't change: a server with one
+Status: phase 1 (data model and scoping) deployed. Phase 2 (sign-in, people, addresses, shared keys) built, not deployed. Phases 3–5 not started. Self-hosting stays the default and doesn't change: a server with one
 person works exactly as it does today, with its password and nothing new to set up.
 
 ## What it is
@@ -131,11 +131,11 @@ package's `user_id` from the row and pass it down.
 
 - The owner's sign-in doesn't change: `APP_PASSWORD`, with any username, is user 1. The apps
   and existing scripts keep working.
-- The owner can give a person a password (the App Review account uses one), used with their
-  name as the username. It's stored as
-  PBKDF2-SHA256 (WebCrypto) with a per-user salt.
-- Friends don't use the web page; it stays the owner's. Its cookie becomes a session token, not
-  an HMAC of the password, so a single session can be signed out.
+- The owner can give a person a password (the App Review account uses one), with any username.
+  The server makes it up (20 random characters) and shows it once. Because it's long and random,
+  a plain SHA-256 is enough to store it, and it costs no CPU time the way a slow hash would on
+  the free plan's 10 ms per request.
+- Friends don't use the web page; it stays the owner's, with the same cookie as today.
 - Beta App Review gets a reviewer user with a password and a few sample packages.
 - Sign in with Apple on the web isn't needed: friends don't use the web page.
 

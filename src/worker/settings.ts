@@ -5,6 +5,7 @@ import { SeventeenTrack } from "../carriers/seventeentrack.ts";
 import type { Env } from "./env.ts";
 import { ensureSchema } from "./migrate.ts";
 import { OWNER, type Uid } from "./db.ts";
+import { getPerson } from "./people.ts";
 
 /**
  * Keys and setup values the apps can set, kept in the `settings` table. A value set the old way
@@ -13,12 +14,16 @@ import { OWNER, type Uid } from "./db.ts";
  *
  * Keys are encrypted with a key derived from APP_PASSWORD, so a database export or the D1
  * console doesn't show them. Changing APP_PASSWORD means entering them again.
+ *
+ * On a shared server everyone else has their own keys and values. Worker secrets and vars are
+ * the owner's; someone else gets the owner's keys only where the owner shares them (one switch
+ * per service, on by default), and none of the owner's setup values.
  */
 
 /** Encrypted; the API never returns them. */
 const SECRET = ["ANTHROPIC_API_KEY", "FEDEX_CLIENT_ID", "FEDEX_CLIENT_SECRET", "UPS_CLIENT_ID", "UPS_CLIENT_SECRET", "USPS_CLIENT_ID", "USPS_CLIENT_SECRET", "SEVENTEEN_TRACK_KEY"] as const;
 /** Plain text; shown in the apps. */
-const PLAIN = ["INGEST_ADDRESS", "FORWARDER", "OWNER_NAME", "PICKUP_IS_DELIVERED"] as const;
+const PLAIN = ["INGEST_ADDRESS", "FORWARDER", "OWNER_NAME", "PICKUP_IS_DELIVERED", "SHARE_FEDEX", "SHARE_UPS", "SHARE_USPS", "SHARE_ANTHROPIC", "SHARE_SEVENTEEN_TRACK"] as const;
 
 type SecretName = (typeof SECRET)[number];
 type PlainName = (typeof PLAIN)[number];
@@ -36,6 +41,13 @@ export const SERVICES = {
 } as const;
 export type Service = keyof typeof SERVICES;
 
+/** The owner's switch for each service: "0" keeps it to themselves; unset shares it. */
+const SHARE = { fedex: "SHARE_FEDEX", ups: "SHARE_UPS", usps: "SHARE_USPS", anthropic: "SHARE_ANTHROPIC", seventeen_track: "SHARE_SEVENTEEN_TRACK" } as const satisfies Record<Service, PlainName>;
+const serviceNames = (svc: Service): Name[] => {
+  const s = SERVICES[svc];
+  return "key" in s ? [s.key] : [s.id, s.secret];
+};
+
 export const VALUES = { owner_name: "OWNER_NAME", forwarder: "FORWARDER", ingest_address: "INGEST_ADDRESS", pickup_is_delivered: "PICKUP_IS_DELIVERED" } as const satisfies Record<string, PlainName>;
 export type ValueField = keyof typeof VALUES;
 
@@ -43,8 +55,9 @@ export type ValueField = keyof typeof VALUES;
 const RAW = Symbol("worker env");
 const workerEnv = (env: Env): Env => ((env as unknown as Record<symbol, Env>)[RAW] ?? env);
 
-/** Set as a Worker secret or var (not saved from the apps). */
-const fromEnv = (env: Env, n: Name) => {
+/** Set as a Worker secret or var (not saved from the apps). Those are the owner's, so only the owner sees them this way. */
+const fromEnv = (env: Env, n: Name, uid: Uid = OWNER) => {
+  if (uid !== OWNER) return undefined;
   const v = (workerEnv(env) as unknown as Record<string, unknown>)[n];
   return typeof v === "string" && v.trim() !== "" ? v : undefined;
 };
@@ -65,7 +78,7 @@ async function readStored(env: Env, uid: Uid): Promise<Stored> {
       out.values[name] = r.value;
       continue;
     }
-    const v = await decrypt(env, r.value).catch(() => undefined);
+    const v = await decrypt(env, r.value, uid).catch(() => undefined);
     if (v === undefined) out.unreadable.add(name);
     else out.values[name] = v;
   }
@@ -84,20 +97,41 @@ export async function prepare(env: Env): Promise<Env> {
   return env;
 }
 
-/** The Env one person's requests see: Worker secrets and vars, with their saved settings filling the gaps. */
+/**
+ * The Env one person's requests see. The owner: Worker secrets and vars, with saved settings
+ * filling the gaps. Anyone else: their own saved settings, their server-given forwarding address,
+ * and the owner's keys for services the owner shares that they haven't set themselves.
+ */
 export async function withSettings(env: Env, uid: Uid): Promise<Env> {
   env = workerEnv(env);
   if (!env.DB) return env;
   try {
     const { values } = await readStored(env, uid);
     const merged: Record<string | symbol, unknown> = { ...env, [RAW]: env };
-    for (const [k, v] of Object.entries(values)) if (!fromEnv(env, k as Name)) merged[k] = v;
+    if (uid === OWNER) {
+      for (const [k, v] of Object.entries(values)) if (!fromEnv(env, k as Name)) merged[k] = v;
+      return merged as unknown as Env;
+    }
+    for (const n of [...SECRET, ...PLAIN]) delete merged[n];
+    const person = await getPerson(env.DB, uid);
+    for (const [k, v] of Object.entries(values)) if (k !== "INGEST_ADDRESS" && !k.startsWith("SHARE_")) merged[k] = v;
+    merged.INGEST_ADDRESS = person?.ingest_address ?? undefined;
+    merged.OWNER_NAME = values.OWNER_NAME ?? person?.name ?? undefined;
+    const owner = await withSettings(env, OWNER);
+    for (const svc of Object.keys(SERVICES) as Service[]) {
+      const names = serviceNames(svc);
+      if (names.every((n) => merged[n])) continue;
+      if (!isShared(owner, svc) || !names.every((n) => (owner as unknown as Record<string, unknown>)[n])) continue;
+      for (const n of names) merged[n] = (owner as unknown as Record<string, unknown>)[n];
+    }
     return merged as unknown as Env;
   } catch (e) {
     console.error("settings", e);
     return env;
   }
 }
+
+const isShared = (ownerEnv: Env, svc: Service) => (ownerEnv as unknown as Record<string, string | undefined>)[SHARE[svc]] !== "0";
 
 let imported: Promise<void> | undefined;
 
@@ -113,8 +147,8 @@ async function importSecrets(env: Env): Promise<void> {
   for (const n of [...SECRET, ...PLAIN]) {
     const v = fromEnv(env, n);
     if (!v) continue;
-    const stored = isSecret(n) ? await encrypt(env, v) : v;
-    if (isSecret(n) && (await decrypt(env, stored)) !== v) throw new Error(`import: ${n} didn't round-trip`);
+    const stored = isSecret(n) ? await encrypt(env, v, OWNER) : v;
+    if (isSecret(n) && (await decrypt(env, stored, OWNER)) !== v) throw new Error(`import: ${n} didn't round-trip`);
     names.push(n);
     stmts.push(
       env.DB.prepare(
@@ -128,30 +162,44 @@ async function importSecrets(env: Env): Promise<void> {
 
 // MARK: What the apps see
 
-type KeyState = { source: "server" | "app" | null; hint?: string; error?: string };
+/**
+ * Where a key comes from: "server" (a Worker secret), "app" (saved by this person), "shared"
+ * (the owner's, which they share), or null.
+ */
+type KeyState = { source: "server" | "app" | "shared" | null; hint?: string; error?: string };
 
-/** Which keys are set and where, never the keys themselves. The last 4 of an ID help tell accounts apart. */
+/**
+ * Which keys are set and where, never the keys themselves. The last 4 of an ID help tell
+ * accounts apart (only for your own). The owner also gets `shared`: their switch per service.
+ */
 export async function describeSettings(env: Env, uid: Uid) {
   const stored = await readStored(env, uid);
+  const resolved = (await withSettings(env, uid)) as unknown as Record<string, string | undefined>;
   const state = (names: Name[], hintFrom?: Name): KeyState => {
-    if (names.every((n) => fromEnv(env, n))) return { source: "server" };
+    if (names.every((n) => fromEnv(env, n, uid))) return { source: "server" };
     if (names.some((n) => stored.unreadable.has(n))) return { source: null, error: "Saved before the server password changed. Enter it again." };
-    if (names.every((n) => stored.values[n] || fromEnv(env, n))) {
-      const h = hintFrom && (stored.values[hintFrom] ?? fromEnv(env, hintFrom));
+    if (names.every((n) => stored.values[n] || fromEnv(env, n, uid))) {
+      const h = hintFrom && (stored.values[hintFrom] ?? fromEnv(env, hintFrom, uid));
       return { source: "app", ...(h && h.length > 8 ? { hint: h.slice(-4) } : {}) };
     }
+    if (uid !== OWNER && names.every((n) => resolved[n])) return { source: "shared" };
     return { source: null };
   };
-  const keys = Object.fromEntries(
-    Object.entries(SERVICES).map(([svc, s]) => [svc, "key" in s ? state([s.key]) : state([s.id, s.secret], s.id)]),
-  ) as Record<Service, KeyState>;
+  const keys = Object.fromEntries((Object.keys(SERVICES) as Service[]).map((svc) => {
+    const s = SERVICES[svc];
+    return [svc, "key" in s ? state([s.key]) : state([s.id, s.secret], s.id)];
+  })) as Record<Service, KeyState>;
   const values = Object.fromEntries(
     Object.entries(VALUES).map(([field, n]) => {
-      const env_ = fromEnv(env, n);
+      // Someone else's forwarding address is given by the server; their name defaults to theirs.
+      if (uid !== OWNER && (n === "INGEST_ADDRESS" || n === "OWNER_NAME")) return [field, { value: resolved[n] ?? null, locked: n === "INGEST_ADDRESS" }];
+      const env_ = fromEnv(env, n, uid);
       return [field, { value: env_ ?? stored.values[n] ?? null, locked: !!env_ }];
     }),
   ) as Record<ValueField, { value: string | null; locked: boolean }>;
-  return { keys, values };
+  if (uid !== OWNER) return { keys, values };
+  const shared = Object.fromEntries((Object.keys(SERVICES) as Service[]).map((svc) => [svc, resolved[SHARE[svc]] !== "0"])) as Record<Service, boolean>;
+  return { keys, values, shared };
 }
 
 // MARK: Saving
@@ -182,7 +230,7 @@ export async function saveSettings(env: Env, uid: Uid, body: unknown): Promise<v
     if (!(svc in b)) continue;
     const s = SERVICES[svc];
     const names: Name[] = "key" in s ? [s.key] : [s.id, s.secret];
-    if (names.some((n) => fromEnv(env, n))) {
+    if (names.some((n) => fromEnv(env, n, uid))) {
       throw new SettingsError(`${NAMES[svc]} is set on the server as a Cloudflare secret. Change it there.`, svc, 409);
     }
     const v = b[svc];
@@ -206,9 +254,21 @@ export async function saveSettings(env: Env, uid: Uid, body: unknown): Promise<v
     }
   }
 
+  // The owner's switches: which of their keys other people on the server may use.
+  if ("share" in b) {
+    if (uid !== OWNER) throw new SettingsError("Only the server's owner shares keys.", "share", 409);
+    const sh = b.share;
+    if (!sh || typeof sh !== "object") throw new SettingsError("Expected { service: true or false }.", "share");
+    for (const [svc, on] of Object.entries(sh as Record<string, unknown>)) {
+      if (!(svc in SHARE) || typeof on !== "boolean") throw new SettingsError("Expected { service: true or false }.", "share");
+      writes.push({ name: SHARE[svc as Service], value: on ? null : "0" });
+    }
+  }
+
   for (const [field, n] of Object.entries(VALUES) as [ValueField, PlainName][]) {
     if (!(field in b)) continue;
-    if (fromEnv(env, n)) throw new SettingsError("This is set on the server. Change it there.", field, 409);
+    if (uid !== OWNER && field === "ingest_address") throw new SettingsError("Your forwarding address is set by the server.", field, 409);
+    if (fromEnv(env, n, uid)) throw new SettingsError("This is set on the server. Change it there.", field, 409);
     const v = b[field];
     if (field === "pickup_is_delivered") {
       // Unset means yes, so only "no" is saved.
@@ -234,7 +294,7 @@ export async function saveSettings(env: Env, uid: Uid, body: unknown): Promise<v
         ? db.prepare("DELETE FROM settings WHERE user_id = ? AND key = ?").bind(uid, w.name)
         : db
             .prepare("INSERT INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-            .bind(uid, w.name, isSecret(w.name) ? await encrypt(env, w.value) : w.value, ts),
+            .bind(uid, w.name, isSecret(w.name) ? await encrypt(env, w.value, uid) : w.value, ts),
     ),
   );
   for (const c of carriers) {
@@ -245,7 +305,7 @@ export async function saveSettings(env: Env, uid: Uid, body: unknown): Promise<v
     );
   }
   // Packages waiting at a pickup point now: shown the new way right away.
-  if ("pickup_is_delivered" in b && !fromEnv(env, "PICKUP_IS_DELIVERED")) {
+  if ("pickup_is_delivered" in b && !fromEnv(env, "PICKUP_IS_DELIVERED", uid)) {
     stmts.push(
       b.pickup_is_delivered === false
         ? db
@@ -318,18 +378,21 @@ function settingsKey(env: Env): Promise<CryptoKey> {
 const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-async function encrypt(env: Env, plain: string): Promise<string> {
+/** Someone else's keys are bound to them (the owner's stay as they were saved), so a row copied to another person won't decrypt. */
+const bound = (uid: Uid) => (uid === OWNER ? {} : { additionalData: enc.encode(`user:${uid}`) });
+
+async function encrypt(env: Env, plain: string, uid: Uid): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await settingsKey(env), enc.encode(plain)));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, ...bound(uid) }, await settingsKey(env), enc.encode(plain)));
   const out = new Uint8Array(iv.length + ct.length);
   out.set(iv);
   out.set(ct, iv.length);
   return "v1:" + b64(out);
 }
 
-async function decrypt(env: Env, stored: string): Promise<string> {
+async function decrypt(env: Env, stored: string, uid: Uid): Promise<string> {
   if (!stored.startsWith("v1:")) throw new Error("unknown format");
   const raw = unb64(stored.slice(3));
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await settingsKey(env), raw.slice(12));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12), ...bound(uid) }, await settingsKey(env), raw.slice(12));
   return new TextDecoder().decode(pt);
 }

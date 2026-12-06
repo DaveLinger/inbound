@@ -627,6 +627,7 @@ export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment
   const { results } = await db
     .prepare(
       `SELECT * FROM shipments WHERE /* all users */ archived_at IS NULL AND next_poll_at IS NOT NULL AND next_poll_at <= ?
+         AND user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)
        ORDER BY next_poll_at LIMIT ?`,
     )
     .bind(now(), limit)

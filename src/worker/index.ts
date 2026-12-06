@@ -6,6 +6,7 @@ import { pollDue } from "./poll.ts";
 import { notifyChanges } from "./notify.ts";
 import { wakeApps } from "./wake.ts";
 import { prepare, withSettings } from "./settings.ts";
+import { purgeRemoved } from "./people.ts";
 
 // Every entry point sees keys entered in the apps as if they were Worker secrets: each person's
 // own, once it knows whose request or package it is.
@@ -32,6 +33,12 @@ export default {
           if (n) console.log("woke", n);
         })
         .catch((e) => console.error("poll/notify", e)),
+    );
+    // People removed more than 30 days ago: their data goes.
+    ctx.waitUntil(
+      purgeRemoved(env.DB).then((n) => {
+        if (n) console.log("deleted removed people", n);
+      }),
     );
     // Delivered packages clear off the main list on their own a day later.
     const days = Number(env.AUTO_ARCHIVE_DAYS ?? 1);

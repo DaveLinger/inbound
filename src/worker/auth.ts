@@ -25,21 +25,41 @@ function same(a: string, b: string): boolean {
  * The Gmail script's key: it can only send emails in, so the script never holds the password.
  * Derived from the password, so changing APP_PASSWORD means pasting the script again.
  */
-export async function gmailToken(password: string): Promise<string> {
+export async function gmailToken(password: string, uid = 1): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("inbound-gmail-script-v1")));
+  // The owner's (person 1) stays what it was, so scripts already pasted keep working.
+  const label = uid === 1 ? "inbound-gmail-script-v1" : `inbound-gmail-script-v1:${uid}`;
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(label)));
   return btoa(String.fromCharCode(...mac)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function gmailTokenMatches(given: string, password: string): Promise<boolean> {
-  return same(given, await gmailToken(password));
+export async function gmailTokenMatches(given: string, password: string, uid = 1): Promise<boolean> {
+  return same(given, await gmailToken(password, uid));
 }
 
 export function passwordMatches(given: string, password: string): boolean {
   return same(given, password);
 }
 
-/** Basic auth (any username) or the web page's cookie. */
+/** The password from basic auth (any username), if the request has one. */
+export function basicPassword(req: Request): string | null {
+  const h = req.headers.get("authorization") ?? "";
+  if (!/^basic /i.test(h)) return null;
+  try {
+    const decoded = atob(h.slice(6).trim());
+    return decoded.slice(decoded.indexOf(":") + 1);
+  } catch {
+    return null;
+  }
+}
+
+/** A session token sent as `Authorization: Bearer …`. */
+export function bearerToken(req: Request): string | null {
+  const m = /^bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
+  return m ? m[1]! : null;
+}
+
+/** Basic auth with the server password (any username), or the web page's cookie: the owner. */
 export async function isSignedIn(req: Request, password: string): Promise<boolean> {
   const h = req.headers.get("authorization") ?? "";
   if (/^basic /i.test(h)) {
