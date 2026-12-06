@@ -254,6 +254,35 @@ test("Pirate Ship: a BCC copy of my own tracking email is outbound to the recipi
   assert.deepEqual([s.direction, s.merchant, s.title, s.trackingNumber], ["outbound", "Pat", "Package to Pat", "9200969970001793158719"]);
 });
 
+test("Pirate Ship: a label from me to me is coming to me", () => {
+  const receipt = parseEmail(
+    email({
+      fromAddress: "support@pirateship.com",
+      fromName: "Pirate Ship",
+      subject: "Receipt for $7.03 payment to Pirate Ship",
+      text: "Date Type Description Total Balance Saturday, 12/06/26 9:50 AM EST Label Dave Linger: 1 Label Batch -$7.03 -$7.03",
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  assert.deepEqual(receipt.shipments.map((s) => [s.title, s.direction]), [["Label to you", "inbound"]]);
+  const notice = parseEmail(
+    email({
+      fromAddress: "ship@pirateship.com",
+      fromName: "Dave Linger",
+      subject: "Your shipment is on its way!",
+      text: "Dear Dave, We wanted to let you know that your package will ship on 12/08/26 via USPS Ground Advantage. Track: 9200969970001793158719",
+    }),
+    { ownerName: "Dave Linger" },
+  );
+  const s = notice.shipments[0]!;
+  assert.equal(notice.parser, "pirateship-to-me");
+  assert.deepEqual([s.direction, s.title, s.merchant], ["inbound", "Package to you", undefined]);
+  // Someone else's name as the sender: still yours, from them.
+  const named = parseEmail(email({ fromAddress: "ship@pirateship.com", fromName: "Pat Example", subject: "Your shipment is on its way!",
+    text: "Dear Dave, your package will ship on 12/08/26. Track: 9200969970001793158719" }), { ownerName: "Dave Linger" });
+  assert.deepEqual([named.shipments[0]?.direction, named.shipments[0]?.merchant], ["inbound", "Pat Example"]);
+});
+
 test("Informed Delivery digest: per-section status and ETA, never the digest date", () => {
   const pkg = (from: string, n: string, extra = "") => `<tr><td>FROM: ${from}</td></tr><tr><td>${n}</td></tr><tr><td>${n}</td></tr>${extra}`;
   const html = `<div>COMING TO YOU SOON</div><div>Wednesday 2 December 2026</div>

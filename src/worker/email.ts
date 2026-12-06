@@ -126,8 +126,10 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
         ? await findByOrderNumber(env.DB, p.orderNumber, amazonShipmentId(p.trackUrl))
         : null;
     // A tracking email for a label we already know about (from its receipt) fills in the number.
-    if (!existing && p.trackingNumber && p.direction === "outbound" && p.merchant) {
-      const label = await findLabelAwaitingNumber(env.DB, p.merchant);
+    // A label you bought to yourself is waiting under your own name.
+    const labelFor = p.direction === "outbound" ? p.merchant : result.parser === "pirateship-to-me" ? env.OWNER_NAME : undefined;
+    if (!existing && p.trackingNumber && labelFor) {
+      const label = await findLabelAwaitingNumber(env.DB, labelFor, p.direction);
       if (label) existing = await attachTrackingNumber(env.DB, label.id, p.carrier ?? null, p.trackingNumber);
     }
     if (existing) {

@@ -218,18 +218,18 @@ export async function findByOrderNumber(db: D1Database, orderNumber: string, shi
  * An outbound entry with no tracking number yet (a Pirate Ship receipt) whose recipient
  * matches by first name: the tracking email that follows supplies its number.
  */
-export async function findLabelAwaitingNumber(db: D1Database, recipient: string): Promise<Shipment | null> {
+export async function findLabelAwaitingNumber(db: D1Database, recipient: string, direction: "inbound" | "outbound" = "outbound"): Promise<Shipment | null> {
   const first = recipient.trim().split(/\s+/)[0];
   if (!first) return null;
   const since = new Date(Date.now() - 14 * 86400_000).toISOString();
   return db
     .prepare(
       `SELECT * FROM shipments
-       WHERE direction = 'outbound' AND tracking_number IS NULL AND archived_at IS NULL
+       WHERE direction = ? AND tracking_number IS NULL AND archived_at IS NULL
          AND created_at >= ? AND (merchant = ? OR merchant LIKE ?)
        ORDER BY created_at DESC LIMIT 1`,
     )
-    .bind(since, first, `${first} %`)
+    .bind(direction, since, first, `${first} %`)
     .first<Shipment>();
 }
 

@@ -345,17 +345,27 @@ function orderNumberFrom(s: string): string | undefined {
 // ---------------------------------------------------------------------------
 // Entry point
 
-/** Pirate Ship payment receipts: one "Label <Recipient>: N Label Batch" row per batch. */
-function pirateShipReceipt(email: InboundEmail, body: string): ParseResult | undefined {
+/** A name that's the user's: same first name as OWNER_NAME (how Pirate Ship and stores greet you). */
+function isOwner(name: string | undefined, ownerName: string | undefined): boolean {
+  const first = (s: string | undefined) => s?.trim().split(/\s+/)[0]?.toLowerCase();
+  return !!name && !!first(ownerName) && first(name) === first(ownerName);
+}
+
+/**
+ * Pirate Ship payment receipts: one "Label <Recipient>: N Label Batch" row per batch. A label to
+ * yourself (one you give someone to send you something) is coming to you.
+ */
+function pirateShipReceipt(email: InboundEmail, body: string, opts: ParseOptions): ParseResult | undefined {
   if (!/@pirateship\.com$/i.test(email.fromAddress) || !/^receipt for/i.test(email.subject)) return undefined;
   const shipments: ParsedShipment[] = [];
   for (const m of body.matchAll(/\bLabel\s+(.{2,60}?):\s*(\d+)\s+Label Batch/g)) {
     const to = m[1]!.trim();
     const n = Number(m[2]);
+    const toMe = isOwner(to, opts.ownerName);
     shipments.push({
-      title: n > 1 ? `${n} labels to ${to}` : `Label to ${to}`,
+      title: toMe ? (n > 1 ? `${n} labels to you` : "Label to you") : n > 1 ? `${n} labels to ${to}` : `Label to ${to}`,
       merchant: to,
-      direction: "outbound",
+      direction: toMe ? "inbound" : "outbound",
       status: "label_created",
       statusText: "Label purchased",
       confidence: "low",
@@ -368,25 +378,27 @@ function pirateShipReceipt(email: InboundEmail, body: string): ParseResult | und
  * Pirate Ship's "Your shipment is on its way!" goes from ship@pirateship.com under the
  * shipper's name. From a seller it's the user's inbound package; when the shipper is the
  * user (a BCC copy of their own tracking email), it's outbound to the "Dear …" recipient.
+ * Addressed to the user, it's coming to them, whoever the label says sent it.
  */
 function pirateShipNotice(email: InboundEmail, body: string, opts: ParseOptions): ParseResult | undefined {
   if (email.fromAddress.toLowerCase() !== "ship@pirateship.com") return undefined;
   const candidates = findTrackingNumbers(body, email.html ?? "");
   if (!candidates.length) return undefined;
-  const owner = opts.ownerName?.trim().toLowerCase();
   const sender = email.fromName.trim();
-  const mine = !!owner && (sender.toLowerCase() === owner || sender.toLowerCase().split(/\s+/)[0] === owner.split(/\s+/)[0]);
   const recipient = /\bDear ([A-Z][\w'-]+(?: [A-Z][\w'-]+)?)/.exec(body)?.[1];
+  const toMe = isOwner(recipient, opts.ownerName);
+  const fromMe = isOwner(sender, opts.ownerName);
+  const mine = fromMe && !toMe;
   const ships = /will ship on (\d{1,2}\/\d{1,2}\/\d{2,4})/i.exec(body)?.[1];
   return {
     kind: "merchant",
-    parser: mine ? "pirateship-mine" : "pirateship-seller",
+    parser: mine ? "pirateship-mine" : toMe && fromMe ? "pirateship-to-me" : "pirateship-seller",
     final: true,
     shipments: candidates.map((c) => ({
       trackingNumber: c.number,
       carrier: c.carrier,
-      title: mine ? `Package to ${recipient ?? "recipient"}` : `Package from ${sender}`,
-      merchant: mine ? recipient : sender,
+      title: mine ? `Package to ${recipient ?? "recipient"}` : fromMe ? "Package to you" : `Package from ${sender}`,
+      merchant: mine ? recipient : fromMe ? undefined : sender,
       direction: mine ? "outbound" : "inbound",
       status: "label_created",
       statusText: ships ? `Ships ${ships}` : "Label created",
@@ -472,7 +484,7 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
     return { kind: "gmail_verification", parser: "gmail", verification: { code, link, forwarder }, shipments: [] };
   }
 
-  const pirate = pirateShipReceipt(email, body) ?? pirateShipNotice(email, body, opts);
+  const pirate = pirateShipReceipt(email, body, opts) ?? pirateShipNotice(email, body, opts);
   if (pirate) return pirate;
   const digest = informedDelivery(email, body);
   if (digest) return digest;
