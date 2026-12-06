@@ -2,22 +2,31 @@ import SwiftUI
 
 /// iPhone and iPad: the package list beside its detail. The Mac puts the same list in the middle
 /// column of MacRoot instead.
+/// The package list. With separate lists on, there's one for "inbound" and one for "outbound".
 struct PackagesScreen: View {
+    var direction: String? = nil
     @Environment(AppModel.self) private var model
     @State private var selection: String?
 
     var body: some View {
         @Bindable var model = model
-        ListAndDetail(selection: $selection, emptySymbol: "shippingbox") {
-            PackagesList(selection: $selection)
-        }
-        .sheet(isPresented: $model.showingAdd) {
-            AddPackageView { created in selection = created.id }
+        let list = ListAndDetail(selection: $selection, emptySymbol: direction == "outbound" ? "paperplane" : "shippingbox") {
+            PackagesList(selection: $selection, direction: direction)
         }
         .onChange(of: model.openPackage, initial: true) { _, id in
-            guard let id else { return }
+            guard let id, MainTabs.tab(for: id, model: model, separate: direction != nil) == (direction == "outbound" ? "outgoing" : "packages") else { return }
             selection = id
             model.openPackage = nil
+        }
+        // One Add sheet: the outgoing list leaves it to the main one, which opens wherever the new package belongs.
+        if direction == "outbound" {
+            list
+        } else {
+            list.sheet(isPresented: $model.showingAdd) {
+                AddPackageView { created in
+                    if direction == nil || created.direction == direction { selection = created.id } else { model.openPackage = created.id }
+                }
+            }
         }
     }
 }
@@ -25,7 +34,11 @@ struct PackagesScreen: View {
 struct PackagesList: View {
     @Environment(AppModel.self) private var model
     @Binding var selection: String?
-    @State private var filter = "all"
+    /// Set when incoming and outgoing are separate lists: this one shows only that direction.
+    var direction: String? = nil
+    @State private var choice = "all"
+
+    private var filter: String { direction ?? choice }
 
     private var rows: [Shipment] {
         filter == "all" ? model.active : model.active.filter { $0.direction == filter }
@@ -42,7 +55,7 @@ struct PackagesList: View {
     var body: some View {
         List(selection: $selection) {
                 ForEach(rows) { s in
-                    PackageRow(s: s)
+                    PackageRow(s: s, tagsOutgoing: filter != "outbound")
                         .tag(s.id)
                         .listRowBackground(RowBackground(s: s, selected: selection == s.id))
                         .listRowInsets(EdgeInsets())
@@ -53,7 +66,8 @@ struct PackagesList: View {
             .listStyle(.plain)
             .overlay {
                 if rows.isEmpty && model.lastLoaded != nil {
-                    ContentUnavailableView("Nothing on the way", systemImage: "shippingbox", description: Text("Packages from your emails show up here."))
+                    ContentUnavailableView(filter == "outbound" ? "Nothing going out" : "Nothing on the way", systemImage: filter == "outbound" ? "paperplane" : "shippingbox",
+                                           description: Text(filter == "outbound" ? "Labels you buy and packages you send show up here." : "Packages from your emails show up here."))
                 }
             }
             .safeAreaInset(edge: .bottom) { ErrorBanner() }
@@ -61,9 +75,10 @@ struct PackagesList: View {
             .screenTitle(title)
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 480)
             .toolbar {
+                if direction == nil {
                 SquareToolbarItem {
                     Menu {
-                        Picker("Show", selection: $filter) {
+                        Picker("Show", selection: $choice) {
                             Text("All").tag("all")
                             Text("Incoming").tag("inbound")
                             Text("Outgoing").tag("outbound")
@@ -71,6 +86,7 @@ struct PackagesList: View {
                     } label: {
                         Label("Filter", systemImage: filter == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
+                }
                 }
                 SquareToolbarItem(placement: .primaryAction) {
                     Button { model.showingAdd = true } label: { Label("Add Package", systemImage: "plus") }

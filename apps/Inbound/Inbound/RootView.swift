@@ -70,7 +70,16 @@ struct RootView: View {
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @AppStorage("developerMode") private var developerMode = false
+    @AppStorage(MainTabs.separateKey) private var separate = false
     @State private var tab = "packages"
+
+    /// The setting: incoming and outgoing as two tabs instead of one Packages list.
+    static let separateKey = "separateLists"
+
+    /// Which list tab shows a package: "outgoing" for an outgoing one when the lists are separate.
+    static func tab(for id: String, model: AppModel, separate: Bool) -> String {
+        separate && model.active.first(where: { $0.id == id })?.direction == "outbound" ? "outgoing" : "packages"
+    }
 
     var body: some View {
         #if os(macOS)
@@ -82,7 +91,12 @@ struct MainTabs: View {
 
     private var tabs: some View {
         TabView(selection: $tab) {
-            Tab("Packages", systemImage: "shippingbox", value: "packages") { PackagesScreen() }
+            if separate {
+                Tab("Incoming", systemImage: "shippingbox", value: "packages") { PackagesScreen(direction: "inbound") }
+                Tab("Outgoing", systemImage: "paperplane", value: "outgoing") { PackagesScreen(direction: "outbound") }
+            } else {
+                Tab("Packages", systemImage: "shippingbox", value: "packages") { PackagesScreen() }
+            }
             Tab("Archive", systemImage: "archivebox", value: "archive") { ArchiveScreen() }
             if developerMode {
                 Tab("Debug", systemImage: "ladybug", value: "debug") { DebugScreen() }
@@ -94,7 +108,9 @@ struct MainTabs: View {
             #endif
         }
         .tabViewStyle(.sidebarAdaptable)
-        .onChange(of: model.openPackage) { _, id in if id != nil { tab = "packages" } }
+        .onChange(of: model.openPackage) { _, id in if let id { tab = Self.tab(for: id, model: model, separate: separate) } }
+        .onChange(of: model.showingAdd) { if model.showingAdd && tab == "outgoing" { tab = "packages" } }
+        .onChange(of: separate) { if !separate && tab == "outgoing" { tab = "packages" } }
         #if os(iOS)
         .alert("Add the tracking number you copied?", isPresented: Binding(get: { model.clipboardOffer != nil }, set: { if !$0 { model.clipboardOffer = nil } })) {
             Button("Add") {
@@ -111,10 +127,12 @@ struct MainTabs: View {
 /// The Mac window: sections on the left, the list in the middle, the package on the right. One
 /// split view for all three; a tab view's sidebar around per-tab split views fights over the space.
 struct MacRoot: View {
-    enum Pane: String, Hashable { case packages, archive, debug }
+    enum Pane: String, Hashable { case packages, outgoing, archive, debug }
 
     @Environment(AppModel.self) private var model
     @AppStorage("developerMode") private var developerMode = false
+    @AppStorage(MainTabs.separateKey) private var separate = false
+    @State private var outgoingSelection: String?
     @SceneStorage("section") private var section: Pane = .packages
     @State private var packageSelection: String?
     @State private var archiveSelection: String?
@@ -125,7 +143,12 @@ struct MacRoot: View {
         @Bindable var model = model
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: Binding<Pane?>(get: { section }, set: { if let p = $0 { section = p } })) {
-                Label("Packages", systemImage: "shippingbox").tag(Pane.packages)
+                if separate {
+                    Label("Incoming", systemImage: "shippingbox").tag(Pane.packages)
+                    Label("Outgoing", systemImage: "paperplane").tag(Pane.outgoing)
+                } else {
+                    Label("Packages", systemImage: "shippingbox").tag(Pane.packages)
+                }
                 Label("Archive", systemImage: "archivebox").tag(Pane.archive)
                 if developerMode {
                     Label("Debug", systemImage: "ladybug").tag(Pane.debug)
@@ -142,13 +165,15 @@ struct MacRoot: View {
             }
         } content: {
             switch section {
-            case .packages: PackagesList(selection: $packageSelection)
+            case .packages: PackagesList(selection: $packageSelection, direction: separate ? "inbound" : nil)
+            case .outgoing: PackagesList(selection: $outgoingSelection, direction: "outbound")
             case .archive: ArchiveList(selection: $archiveSelection)
             case .debug: DebugList(selection: $emailSelection)
             }
         } detail: {
             switch section {
             case .packages: SelectedPackage(id: packageSelection, emptySymbol: "shippingbox")
+            case .outgoing: SelectedPackage(id: outgoingSelection, emptySymbol: "paperplane")
             case .archive: SelectedPackage(id: archiveSelection, emptySymbol: "archivebox")
             case .debug: SelectedEmail(id: emailSelection)
             }
@@ -158,11 +183,17 @@ struct MacRoot: View {
         .environment(\.sidebarHidden, columns != .all)
         .environment(\.toggleSidebar, { withAnimation { columns = columns == .all ? .doubleColumn : .all } })
         .onChange(of: developerMode) { if !developerMode && section == .debug { section = .packages } }
-        .onChange(of: model.showingAdd) { if model.showingAdd { section = .packages } }
+        .onChange(of: separate) { if !separate && section == .outgoing { section = .packages } }
+        .onChange(of: model.showingAdd) { if model.showingAdd && section != .outgoing { section = .packages } }
         .sheet(isPresented: $model.showingAdd) {
             AddPackageView { created in
-                section = .packages
-                packageSelection = created.id
+                if separate && created.direction == "outbound" {
+                    section = .outgoing
+                    outgoingSelection = created.id
+                } else {
+                    section = .packages
+                    packageSelection = created.id
+                }
             }
         }
     }
@@ -201,6 +232,7 @@ struct SettingsView: View {
     @Environment(AmazonChecker.self) private var amazon
     @AppStorage("developerMode") private var developerMode = false
     @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
+    @AppStorage(MainTabs.separateKey) private var separateLists = false
     @State private var amazonSignIn = false
     @State private var editingSetting: SettingEdit?
     @State private var server = ""
@@ -250,6 +282,11 @@ struct SettingsView: View {
                     Toggle("Color by carrier", isOn: $carrierColors)
                 } footer: {
                     Text("Off: every package looks the same, with a colored tag for its status.")
+                }
+                Section {
+                    Toggle("Separate incoming and outgoing lists", isOn: $separateLists)
+                } footer: {
+                    Text("On: Incoming and Outgoing tabs instead of one Packages list.")
                 }
                 #if os(macOS)
                 Section { OpenAtLoginToggle() }

@@ -6,6 +6,7 @@ struct InboundWidgets: WidgetBundle {
     var body: some Widget {
         TodayWidget()
         PackageWidget()
+        NextThreeWidget()
         DaysWidget()
         UpcomingWidget()
         LockTodayWidget()
@@ -31,6 +32,18 @@ struct PackageWidget: Widget {
         }
         .configurationDisplayName("Package")
         .description("The next package to arrive, or one you pick.")
+        .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
+    }
+}
+
+struct NextThreeWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "next-three", provider: ListProvider()) { e in
+            WidgetFrame(e) { NextThreeView(e: e).padding(10) }
+        }
+        .configurationDisplayName("Next Three")
+        .description("The next three packages, in their carrier colors.")
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }

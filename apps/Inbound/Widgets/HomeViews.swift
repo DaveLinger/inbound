@@ -294,3 +294,62 @@ struct LaterRow: View {
         .padding(.horizontal, 2)
     }
 }
+
+/// Small: the next three packages as colored rows, like the app's list. Late ones first.
+struct NextThreeView: View {
+    let e: InboundEntry
+
+    var body: some View {
+        let d = e.days
+        let late = d.pending.filter { (d.offset($0) ?? 0) < 0 }.sorted { (d.offset($0) ?? 0) < (d.offset($1) ?? 0) }
+        let next = Array((late + d.today + d.later).prefix(3))
+        VStack(alignment: .leading, spacing: 4) {
+            if next.isEmpty {
+                Spacer()
+                BrandGlyph().frame(height: 28)
+                Text("Nothing on the way").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                // Three rows share the height; fewer keep their own size at the top.
+                ForEach(next) { s in
+                    Link(destination: s.link) { SmallRow(s: s, when: when(s, d), fill: next.count == 3) }
+                }
+                if next.count < 3 { Spacer(minLength: 0) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// "Out for delivery", "Today · 12–2pm", "Tomorrow", "Wed", "In 9 days", "Late".
+    private func when(_ s: Shipment, _ d: Days) -> String {
+        if s.isAtPickup { return "Ready for pickup" }
+        if s.status == "out_for_delivery" { return "Out for delivery" + (s.etaWindow.map { " · " + Fmt.window($0) } ?? "") }
+        guard let k = d.offset(s) else { return "No date yet" }
+        if k < 0 { return "Late" }
+        if k == 0 { return "Today" + (s.etaWindow.map { " · " + Fmt.window($0) } ?? "") }
+        if k == 1 { return "Tomorrow" }
+        return k < 7 ? d.longDay(k) : "In \(k) days"
+    }
+}
+
+/// A compact colored row: name, then when.
+struct SmallRow: View {
+    let s: Shipment
+    let when: String
+    var fill = false
+    @Environment(\.widgetRenderingMode) private var mode
+
+    var body: some View {
+        let tint = Tint.of(s)
+        let full = mode == .fullColor
+        VStack(alignment: .leading, spacing: 0) {
+            Text(s.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Text(when).font(.system(size: 11)).lineLimit(1).opacity(0.85)
+        }
+        .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil, alignment: .leading)
+        .foregroundStyle(full ? tint.fg : Color.primary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(full ? tint.bg : Color.primary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}

@@ -4,6 +4,8 @@ import SwiftUI
 /// left to right as the package travels. Outgoing packages sit on the right.
 struct PackageRow: View {
     let s: Shipment
+    /// Off in a list that holds only outgoing packages, where the tag says nothing new.
+    var tagsOutgoing = true
     @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
 
     var body: some View {
@@ -13,7 +15,7 @@ struct PackageRow: View {
             VStack(alignment: s.isOutbound ? .trailing : .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(s.title).font(.headline).lineLimit(1)
-                    if s.isOutbound { Tag(text: "outgoing") }
+                    if s.isOutbound && tagsOutgoing { Tag(text: "outgoing") }
                     if (s.needsReview ?? 0) != 0 { Tag(text: "review") }
                 }
                 if carrierColors {
