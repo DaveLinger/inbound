@@ -205,6 +205,8 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
         const img = a.querySelector('img');
         const it = byAsin.get(m[1]) || { name: '', asin: m[1], image: null };
         const name = (a.innerText || '').trim() || (img && img.alt ? img.alt.trim() : '') || (a.title || '').trim();
+        // An ad can sit inside the order's own items, labeled rather than linked as one.
+        if (/^(sponsored|advertisement|ad\b)/i.test(name) || a.closest('[aria-label^="Sponsored" i], [data-ad-placement], [class*="ad-feedback"]')) return;
         if (name.length > it.name.length) it.name = name;
         if (img && img.src && !it.image) it.image = img.src;
         byAsin.set(m[1], it);

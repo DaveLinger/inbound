@@ -153,3 +153,13 @@ test("items: validated, and they name the package when no title is sent", () => 
   const bad = parseClientUpdate({ source: "amazon", items: [{ name: "x", image_url: "https://evil.example.com/a.jpg" }, { quantity: 1 }, { name: "y", asin: "nope" }] });
   assert.ok("errors" in bad && bad.errors.length === 3);
 });
+
+test("client update: an Amazon ad read as an item never names the package", () => {
+  const r = parseClientUpdate({ source: "amazon", title: "Sponsored Ad", items: [{ name: "Sponsored Ad", asin: "B0DX745P9X" }, { name: "Megapro 4-in-1 Screwdriver" }] });
+  assert.ok("update" in r);
+  if (!("update" in r)) return;
+  assert.deepEqual(r.update.items?.map((i) => i.name), ["Megapro 4-in-1 Screwdriver"]);
+  assert.equal(r.update.title, "Megapro 4-in-1 Screwdriver");
+  const only = parseClientUpdate({ source: "amazon", items: [{ name: "Sponsored Ad" }] });
+  assert.ok("update" in only && only.update.title === undefined && only.update.items?.length === 0);
+});

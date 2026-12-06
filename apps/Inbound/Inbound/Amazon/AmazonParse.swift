@@ -217,7 +217,8 @@ nonisolated enum AmazonParse {
 
     static func item(_ i: AmazonPageRead.RawItem) -> AmazonUpdate.Item? {
         let name = clean(i.name)
-        guard name.count >= 3, !["buy it again", "view your item", "write a product review"].contains(name.lowercased()) else { return nil }
+        guard name.count >= 3, !["buy it again", "view your item", "write a product review"].contains(name.lowercased()),
+              name.range(of: #"^(sponsored|advertisement|ad\b)"#, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
         let asin = i.asin.flatMap { $0.count == 10 ? $0 : nil }
         let image = i.image.flatMap { src -> String? in
             guard let host = URL(string: src)?.host(), ["m.media-amazon.com", "images-na.ssl-images-amazon.com"].contains(host), src.hasPrefix("https://") else { return nil }

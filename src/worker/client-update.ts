@@ -46,6 +46,9 @@ export interface ClientUpdate {
   events: ClientEvent[];
 }
 
+/** An ad's label, not a product. */
+export const AD_NAME = /^(sponsored|advertisement|ad\b)/i;
+
 /**
  * A list-friendly title from the items: the first item's name cut at its first separator
  * (Amazon names run long: "Klein Tools 32500 Multi-Bit Screwdriver, 11-in-1, ..."), plus
@@ -101,6 +104,8 @@ export function parseClientUpdate(body: unknown): { update: ClientUpdate } | { e
     else u.deliveredAt = new Date(b.delivered_at as string).toISOString();
   }
   u.title = str(b.title, 200);
+  // Amazon ads ("Sponsored Ad") read as an item by older app builds: never a name.
+  if (u.title && AD_NAME.test(u.title)) u.title = undefined;
 
   // A carrier number is only taken when it checks out, so a misread page can't attach junk.
   if (b.tracking_number !== undefined && b.tracking_number !== null) {
@@ -129,6 +134,7 @@ export function parseClientUpdate(body: unknown): { update: ClientUpdate } | { e
         const x = it as Record<string, unknown>;
         const name = str(x?.name, 300);
         if (!name) { errors.push(`items[${i}] needs a name`); return; }
+        if (AD_NAME.test(name)) return;
         const q = x.quantity === undefined || x.quantity === null ? 1 : Number(x.quantity);
         if (!Number.isInteger(q) || q < 1 || q > 999) { errors.push(`items[${i}].quantity must be 1–999`); return; }
         const item: ClientItem = { name, quantity: q };
