@@ -191,7 +191,7 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
           location: f('.tracking-event-location, [data-testid="tracking-event-location"]') || null,
         });
       });
-      const skip = /rhf|recommend|carousel|similar|sims|p13n|buy-?again|sponsored|ad-feedback/i;
+      const skip = /rhf|recommend|carousel|similar|sims|p13n|buy-?again|sponsored|ad-feedback|ad-placement|\bape[-_]|safeframe/i;
       const inSkipped = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (skip.test((n.id || '') + ' ' + (typeof n.className === 'string' ? n.className : ''))) return true; } return false; };
       // Sponsored and "you might like" links carry these in their ref, wherever they sit.
       const adRef = /sspa|pd_rd|pf_rd|ref_?=(?:pd_|sims|rhf|psdc)/i;
