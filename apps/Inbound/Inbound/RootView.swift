@@ -279,14 +279,10 @@ struct SettingsView: View {
                 amazonSection
                 serverSections
                 Section {
-                    Toggle("Color by carrier", isOn: $carrierColors)
-                } footer: {
-                    Text("Off: every package looks the same, with a colored tag for its status.")
+                    Toggle("Color rows by carrier", isOn: $carrierColors)
                 }
                 Section {
                     Toggle("Separate incoming and outgoing lists", isOn: $separateLists)
-                } footer: {
-                    Text("On: Incoming and Outgoing tabs instead of one Packages list.")
                 }
                 #if os(macOS)
                 Section { OpenAtLoginToggle() }
@@ -367,8 +363,6 @@ struct SettingsView: View {
                 SetupRow(field: .ownerName, state: set.values.ownerName, edit: { editingSetting = .value(.ownerName) }) { EmptyView() }
             } header: {
                 Text("Shipping emails")
-            } footer: {
-                Text("Forward shipping and order emails here and Inbound adds the packages.")
             }
             if let pickup = set.values.pickupIsDelivered {
                 Section {
@@ -379,8 +373,6 @@ struct SettingsView: View {
                     .disabled(pickup.locked)
                 } header: {
                     Text("Tracking")
-                } footer: {
-                    Text("Off: a package waiting at a pickup point shows as Ready for pickup.")
                 }
             }
             Section("Server keys") {
@@ -400,8 +392,6 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Shipping emails")
-                } footer: {
-                    Text("Forward shipping and order emails here and Inbound adds the packages.")
                 }
             }
             Section("Server keys") {
