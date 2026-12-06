@@ -1,6 +1,6 @@
 # Sharing a server (multi-user plan)
 
-Status: plan, not built. Self-hosting stays the default and doesn't change: a server with one
+Status: phase 1 (data model and scoping) built, not deployed. Phases 2–5 not started. Self-hosting stays the default and doesn't change: a server with one
 person works exactly as it does today, with its password and nothing new to set up.
 
 ## What it is

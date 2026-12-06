@@ -10,7 +10,7 @@ import {
   type SeventeenTrack,
 } from "../carriers/seventeentrack.ts";
 import { HOUR, nextPollDelay } from "./cadence.ts";
-import { applyTracking, clearServiceProblem, dueShipments, handToApps, recordPollError, setAggregator, setClientState, type Shipment } from "./db.ts";
+import { applyTracking, clearServiceProblem, dueShipments, handToApps, recordPollError, setAggregator, setClientState, stopPolling, type Shipment, type Uid } from "./db.ts";
 import { WEB_CARRIERS } from "../carriers/web-read.ts";
 import { applyPickup, pickupIsDelivered } from "../carriers/pickup.ts";
 
@@ -53,36 +53,36 @@ async function viaSeventeen(
   try {
     if (s.aggregator !== "17track") {
       await agg.register(s.carrier, s.tracking_number);
-      await setAggregator(db, s.id, "17track");
+      await setAggregator(db, s, "17track");
     }
     const found = await agg.track(s.carrier, s.tracking_number);
     if (!found) {
       // Registered; 17TRACK fetches from the carrier in the background.
-      await recordPollError(db, s.id, `17TRACK: no data yet (${why})`, at(HOUR));
+      await recordPollError(db, s, `17TRACK: no data yet (${why})`, at(HOUR));
       return { ...base, ok: false, error: "17TRACK: no data yet" };
     }
     const r = pickupRule(env, found);
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
-    await clearServiceProblem(db, "17track");
+    await clearServiceProblem(db, s.user_id, "17track");
     return { ...base, ok: true, changed, status: r.status };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
     // Registered, but the carrier has nothing yet (a label not scanned, or 17TRACK still fetching).
     if (/no tracking information/i.test(msg)) {
-      await recordPollError(db, s.id, `17TRACK: no data yet (${why})`, at(HOUR));
+      await recordPollError(db, s, `17TRACK: no data yet (${why})`, at(HOUR));
       return { ...base, ok: false, error: "17TRACK: no data yet" };
     }
     const stuck = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE;
     // Worth telling you about once: the apps are now doing 17TRACK's job.
-    if (code === QUOTA_EXHAUSTED) await setClientState(db, "17track", "out_of_credits", null);
+    if (code === QUOTA_EXHAUSTED) await setClientState(db, s.user_id, "17track", "out_of_credits", null);
     // 17TRACK can't take it (out of credits, or the carrier won't let it): the apps read the carrier's site.
     if (stuck && WEB_CARRIERS.includes(s.carrier)) {
-      await handToApps(db, s.id);
+      await handToApps(db, s);
       return { ...base, ok: false, error: "checked by the Inbound app" };
     }
     const retry = stuck ? 24 * HOUR : 2 * HOUR;
-    await recordPollError(db, s.id, `${why}; ${msg}`, at(retry));
+    await recordPollError(db, s, `${why}; ${msg}`, at(retry));
     return { ...base, ok: false, error: msg };
   }
 }
@@ -96,7 +96,7 @@ export interface PollOptions {
 
 export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts: PollOptions = {}): Promise<PollOutcome> {
   if (!s.carrier || !s.tracking_number) {
-    await recordPollError(db, s.id, "no carrier or tracking number", null);
+    await recordPollError(db, s, "no carrier or tracking number", null);
     return { id: s.id, title: s.title, ok: false, error: "no carrier or tracking number" };
   }
   const t = s as Shipment & { carrier: CarrierId; tracking_number: string };
@@ -105,7 +105,7 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
   const adapter = createAdapter(s.carrier, env);
   // Already with the apps. Keys entered since then get a try; otherwise leave it to them.
   if (s.aggregator === "web" && !adapter) {
-    await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ?").bind(s.id).run();
+    await stopPolling(db, s);
     return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
   }
   const agg = opts.allowFallback === false ? undefined : seventeenTrackFrom(env);
@@ -115,39 +115,39 @@ export async function pollOne(db: D1Database, env: CarrierEnv, s: Shipment, opts
     const error = `${s.carrier.toUpperCase()} API credentials not configured`;
     if (agg && worthFallback(s)) return viaSeventeen(db, env, agg, t, error);
     if (toApps) {
-      await handToApps(db, s.id);
+      await handToApps(db, s);
       return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app" };
     }
     // Check again daily (e.g. UPS awaiting approval).
-    await recordPollError(db, s.id, error, at(24 * HOUR));
+    await recordPollError(db, s, error, at(24 * HOUR));
     return { id: s.id, title: s.title, ok: false, error };
   }
   try {
     const r = pickupRule(env, await adapter.track(s.tracking_number));
     const why = opts.reject?.(r);
     if (why) {
-      await recordPollError(db, s.id, why, null);
+      await recordPollError(db, s, why, null);
       return { id: s.id, title: s.title, ok: false, error: why, via: "carrier" };
     }
     const changed = await applyTracking(db, s, r, at(nextPollDelay(r.status, r.etaDate ?? s.eta_date, s.created_at)));
-    if (s.aggregator === "web") await setAggregator(db, s.id, null);
-    await clearServiceProblem(db, `key:${s.carrier}`);
+    if (s.aggregator === "web") await setAggregator(db, s, null);
+    await clearServiceProblem(db, s.user_id, `key:${s.carrier}`);
     return { id: s.id, title: s.title, ok: true, changed, status: r.status, via: "carrier" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const status = err instanceof CarrierError ? err.httpStatus : undefined;
     // Keys that used to work and now don't (expired, revoked). Not USPS: its free API refuses
     // other people's labels with a 403 by design, so that's expected, not news.
-    if ((status === 401 || status === 403) && s.carrier !== "usps") await setClientState(db, `key:${s.carrier}`, "rejected", msg.slice(0, 300));
+    if ((status === 401 || status === 403) && s.carrier !== "usps") await setClientState(db, s.user_id, `key:${s.carrier}`, "rejected", msg.slice(0, 300));
     // Access denied (USPS Tracking Access Controls) won't fix itself: use the fallback.
     // A 404 usually just means "not in the carrier's system yet", so it doesn't spend a credit.
     if ((status === 401 || status === 403) && agg && worthFallback(s)) return viaSeventeen(db, env, agg, t, msg);
     if ((status === 401 || status === 403) && toApps) {
-      await handToApps(db, s.id);
+      await handToApps(db, s);
       return { id: s.id, title: s.title, ok: false, error: "checked by the Inbound app", via: "carrier" };
     }
     const retry = status === 401 || status === 403 ? 24 * HOUR : status === 404 ? 6 * HOUR : HOUR;
-    await recordPollError(db, s.id, msg, at(retry));
+    await recordPollError(db, s, msg, at(retry));
     return { id: s.id, title: s.title, ok: false, error: msg, via: "carrier" };
   }
 }
@@ -170,15 +170,21 @@ export async function lookupImportedOnce(db: D1Database, env: CarrierEnv, s: Shi
   const out = await pollOne(db, env, s, { allowFallback: false, reject });
   const stale = Date.now() - Date.parse(s.created_at) > 45 * 24 * HOUR;
   if (s.archived_at || stale || out.status === "delivered" || s.status === "delivered" || !out.ok) {
-    await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ?").bind(s.id).run();
+    await stopPolling(db, s);
   }
   return out;
 }
 
-export async function pollDue(db: D1Database, env: CarrierEnv): Promise<PollOutcome[]> {
+/** Everyone's due packages, each looked up with its owner's keys and settings. */
+export async function pollDue(db: D1Database, envFor: (uid: Uid) => Promise<CarrierEnv>): Promise<PollOutcome[]> {
   const due = await dueShipments(db);
   const out: PollOutcome[] = [];
+  const envs = new Map<Uid, CarrierEnv>();
   // Sequential keeps us inside carrier and 17TRACK (3 req/s) rate limits; volumes are tiny.
-  for (const s of due) out.push(await pollOne(db, env, s));
+  for (const s of due) {
+    let env = envs.get(s.user_id);
+    if (!env) envs.set(s.user_id, (env = await envFor(s.user_id)));
+    out.push(await pollOne(db, env, s));
+  }
   return out;
 }

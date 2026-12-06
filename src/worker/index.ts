@@ -5,18 +5,19 @@ import { autoArchiveDelivered } from "./db.ts";
 import { pollDue } from "./poll.ts";
 import { notifyChanges } from "./notify.ts";
 import { wakeApps } from "./wake.ts";
-import { withSettings } from "./settings.ts";
+import { prepare, withSettings } from "./settings.ts";
 
-// Every entry point sees keys entered in the apps as if they were Worker secrets.
+// Every entry point sees keys entered in the apps as if they were Worker secrets: each person's
+// own, once it knows whose request or package it is.
 export default {
   async fetch(req: Request, rawEnv: Env, ctx: ExecutionContext) {
-    return app.fetch(req, await withSettings(rawEnv), ctx);
+    return app.fetch(req, await prepare(rawEnv), ctx);
   },
 
   async scheduled(_controller: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
-    const env = await withSettings(rawEnv);
+    const env = await prepare(rawEnv);
     ctx.waitUntil(
-      pollDue(env.DB, env)
+      pollDue(env.DB, (uid) => withSettings(env, uid))
         .then((results) => {
           if (results.length) console.log("poll", JSON.stringify(results));
         })
@@ -44,6 +45,6 @@ export default {
   },
 
   async email(message: ForwardableEmailMessage, rawEnv: Env, _ctx: ExecutionContext) {
-    await handleEmail(message, await withSettings(rawEnv));
+    await handleEmail(message, await prepare(rawEnv));
   },
 } satisfies ExportedHandler<Env>;

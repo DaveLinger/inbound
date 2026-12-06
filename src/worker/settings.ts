@@ -4,6 +4,7 @@ import { UspsAdapter } from "../carriers/usps.ts";
 import { SeventeenTrack } from "../carriers/seventeentrack.ts";
 import type { Env } from "./env.ts";
 import { ensureSchema } from "./migrate.ts";
+import { OWNER, type Uid } from "./db.ts";
 
 /**
  * Keys and setup values the apps can set, kept in the `settings` table. A value set the old way
@@ -54,9 +55,9 @@ interface Stored {
   unreadable: Set<Name>;
 }
 
-async function readStored(env: Env): Promise<Stored> {
+async function readStored(env: Env, uid: Uid): Promise<Stored> {
   const out: Stored = { values: {}, unreadable: new Set() };
-  const { results } = await env.DB.prepare("SELECT key, value FROM settings").all<{ key: string; value: string }>();
+  const { results } = await env.DB.prepare("SELECT key, value FROM settings WHERE user_id = ?").bind(uid).all<{ key: string; value: string }>();
   for (const r of results) {
     const name = r.key as Name;
     if (!isSecret(name) && !(PLAIN as readonly string[]).includes(name)) continue;
@@ -71,16 +72,24 @@ async function readStored(env: Env): Promise<Stored> {
   return out;
 }
 
-/**
- * The Env the rest of the server sees: Worker secrets and vars, with saved settings filling the
- * gaps. Also brings the database schema up to date the first time it runs.
- */
-export async function withSettings(env: Env): Promise<Env> {
+/** Brings the database schema up to date the first time it runs (and imports secrets, once, if asked). */
+export async function prepare(env: Env): Promise<Env> {
   if (!env.DB) return env;
   try {
     await ensureSchema(env.DB);
     if (env.IMPORT_SECRETS === "1") await (imported ??= importSecrets(env));
-    const { values } = await readStored(env);
+  } catch (e) {
+    console.error("schema", e);
+  }
+  return env;
+}
+
+/** The Env one person's requests see: Worker secrets and vars, with their saved settings filling the gaps. */
+export async function withSettings(env: Env, uid: Uid): Promise<Env> {
+  env = workerEnv(env);
+  if (!env.DB) return env;
+  try {
+    const { values } = await readStored(env, uid);
     const merged: Record<string | symbol, unknown> = { ...env, [RAW]: env };
     for (const [k, v] of Object.entries(values)) if (!fromEnv(env, k as Name)) merged[k] = v;
     return merged as unknown as Env;
@@ -109,8 +118,8 @@ async function importSecrets(env: Env): Promise<void> {
     names.push(n);
     stmts.push(
       env.DB.prepare(
-        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-      ).bind(n, stored, ts),
+        "INSERT INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      ).bind(OWNER, n, stored, ts),
     );
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -122,8 +131,8 @@ async function importSecrets(env: Env): Promise<void> {
 type KeyState = { source: "server" | "app" | null; hint?: string; error?: string };
 
 /** Which keys are set and where, never the keys themselves. The last 4 of an ID help tell accounts apart. */
-export async function describeSettings(env: Env) {
-  const stored = await readStored(env);
+export async function describeSettings(env: Env, uid: Uid) {
+  const stored = await readStored(env, uid);
   const state = (names: Name[], hintFrom?: Name): KeyState => {
     if (names.every((n) => fromEnv(env, n))) return { source: "server" };
     if (names.some((n) => stored.unreadable.has(n))) return { source: null, error: "Saved before the server password changed. Enter it again." };
@@ -164,7 +173,7 @@ const NAMES: Record<Service, string> = { fedex: "FedEx", ups: "UPS", usps: "USPS
  * or null to remove it; each value is a string, or null/"" to clear it. New keys are tried before
  * they're saved, so a typo shows up right away instead of on the next lookup.
  */
-export async function saveSettings(env: Env, body: unknown): Promise<void> {
+export async function saveSettings(env: Env, uid: Uid, body: unknown): Promise<void> {
   if (!body || typeof body !== "object") throw new SettingsError("Expected a JSON object", "body");
   const b = body as Record<string, unknown>;
   const writes: { name: Name; value: string | null }[] = [];
@@ -222,17 +231,17 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
   const stmts = await Promise.all(
     writes.map(async (w) =>
       w.value === null
-        ? db.prepare("DELETE FROM settings WHERE key = ?").bind(w.name)
+        ? db.prepare("DELETE FROM settings WHERE user_id = ? AND key = ?").bind(uid, w.name)
         : db
-            .prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-            .bind(w.name, isSecret(w.name) ? await encrypt(env, w.value) : w.value, ts),
+            .prepare("INSERT INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+            .bind(uid, w.name, isSecret(w.name) ? await encrypt(env, w.value) : w.value, ts),
     ),
   );
   for (const c of carriers) {
     stmts.push(
       db
-        .prepare("UPDATE shipments SET aggregator = NULL, next_poll_at = ? WHERE carrier = ? AND aggregator = 'web' AND archived_at IS NULL AND status != 'delivered'")
-        .bind(ts, c),
+        .prepare("UPDATE shipments SET aggregator = NULL, next_poll_at = ? WHERE user_id = ? AND carrier = ? AND aggregator = 'web' AND archived_at IS NULL AND status != 'delivered'")
+        .bind(ts, uid, c),
     );
   }
   // Packages waiting at a pickup point now: shown the new way right away.
@@ -240,11 +249,11 @@ export async function saveSettings(env: Env, body: unknown): Promise<void> {
     stmts.push(
       b.pickup_is_delivered === false
         ? db
-            .prepare("UPDATE shipments SET status = 'ready_for_pickup', delivered_at = NULL, next_poll_at = ?, updated_at = ? WHERE status = 'delivered' AND status_text = 'Ready for pickup' AND archived_at IS NULL")
-            .bind(ts, ts)
+            .prepare("UPDATE shipments SET status = 'ready_for_pickup', delivered_at = NULL, next_poll_at = ?, updated_at = ? WHERE user_id = ? AND status = 'delivered' AND status_text = 'Ready for pickup' AND archived_at IS NULL")
+            .bind(ts, ts, uid)
         : db
-            .prepare("UPDATE shipments SET status = 'delivered', delivered_at = COALESCE(last_event_at, updated_at), next_poll_at = NULL, updated_at = ? WHERE status = 'ready_for_pickup'")
-            .bind(ts),
+            .prepare("UPDATE shipments SET status = 'delivered', delivered_at = COALESCE(last_event_at, updated_at), next_poll_at = NULL, updated_at = ? WHERE user_id = ? AND status = 'ready_for_pickup'")
+            .bind(ts, uid),
     );
   }
   await db.batch(stmts);

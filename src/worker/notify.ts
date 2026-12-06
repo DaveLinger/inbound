@@ -15,6 +15,7 @@ import {
   type Seen,
   type ShipmentLike,
 } from "./notify-core.ts";
+import { activeUsers, asUid, type Uid } from "./db.ts";
 
 export const DEFAULT_RELAY = "https://push.linger.dev";
 export const relayUrl = (env: Env) => (env.RELAY_URL || DEFAULT_RELAY).replace(/\/+$/, "");
@@ -23,6 +24,7 @@ const now = () => new Date().toISOString();
 
 interface DeviceRow {
   handle: string;
+  user_id: number;
   name: string | null;
   prefs: string;
 }
@@ -30,46 +32,50 @@ interface DeviceRow {
 /**
  * Compares every active package (and the Amazon session) with what was last notified, records
  * the new state, and sends. Safe to run from several places at once: each change is claimed
- * with a conditional update, so only one run sends it.
+ * with a conditional update, so only one run sends it. Covers everyone on the server; each
+ * person's news goes only to their own devices.
  */
 export async function notifyChanges(env: Env): Promise<{ events: number; sent: number }> {
   const db = env.DB;
   await noteStaleApps(db);
   const [{ results: ships }, { results: seen }, { results: clients }] = await Promise.all([
     db.prepare(
-      `SELECT id, title, status, eta_date, eta_window, status_text, direction, merchant, created_via, archived_at
-       FROM shipments WHERE archived_at IS NULL`,
-    ).all<ShipmentLike>(),
-    db.prepare("SELECT key, status, eta_date FROM notify_state").all<Seen & { key: string }>(),
-    db.prepare("SELECT key, value, detail FROM client_state").all<{ key: string; value: string; detail: string | null }>(),
+      `SELECT user_id, id, title, status, eta_date, eta_window, status_text, direction, merchant, created_via, archived_at
+       FROM shipments WHERE /* all users */ archived_at IS NULL`,
+    ).all<ShipmentLike & { user_id: number }>(),
+    db.prepare("SELECT /* all users */ user_id, key, status, eta_date FROM notify_state").all<Seen & { user_id: number; key: string }>(),
+    db.prepare("SELECT /* all users */ user_id, key, value, detail FROM client_state").all<{ user_id: number; key: string; value: string; detail: string | null }>(),
   ]);
-  const prev = new Map(seen.map((r) => [r.key, r]));
-  const events: NotifyEvent[] = [];
+  const prev = new Map(seen.map((r) => [`${r.user_id}|${r.key}`, r]));
+  const events: { uid: number; e: NotifyEvent }[] = [];
 
   for (const s of ships) {
-    const p = prev.get(s.id);
+    const uid = asUid(s.user_id);
+    const p = prev.get(`${uid}|${s.id}`);
     if (p && p.status === s.status && p.eta_date === s.eta_date) continue;
-    if (!(await claim(db, s.id, p, s.status, s.eta_date))) continue;
+    if (!(await claim(db, uid, s.id, p, s.status, s.eta_date))) continue;
     const e = detect(s, p);
-    if (e) events.push(e);
+    if (e) events.push({ uid, e });
   }
   for (const c of clients) {
+    const uid = asUid(c.user_id);
     const key = `client:${c.key}`;
-    const p = prev.get(key);
+    const p = prev.get(`${uid}|${key}`);
     if (p?.status === c.value) continue;
-    if (!(await claim(db, key, p, c.value, null))) continue;
+    if (!(await claim(db, uid, key, p, c.value, null))) continue;
     const e = c.key === "amazon" ? detectAmazon(c.value, p?.status) : detectService(c.key, c.value, c.detail, p?.status);
-    if (e) events.push(e);
+    if (e) events.push({ uid, e });
   }
 
   const pendingCount = (await db.prepare("SELECT COUNT(*) AS n FROM pending_notifications").first<{ n: number }>())?.n ?? 0;
   if (!events.length && !pendingCount) return { events: 0, sent: 0 };
-  const { results: devices } = await db.prepare("SELECT handle, name, prefs FROM devices").all<DeviceRow>();
+  const { results: devices } = await db.prepare("SELECT /* all users */ user_id, handle, name, prefs FROM devices").all<DeviceRow>();
   let sent = 0;
   for (const d of devices) {
     const prefs = parsePrefs(JSON.parse(d.prefs));
     if (!prefs) continue;
-    sent += await deliver(env, d.handle, prefs, events.filter((e) => wants(prefs, e)));
+    const mine = events.filter((x) => x.uid === d.user_id).map((x) => x.e);
+    sent += await deliver(env, d.handle, prefs, mine.filter((e) => wants(prefs, e)));
   }
   return { events: events.length, sent };
 }
@@ -79,46 +85,49 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
  * "apps" (stale, with the count, or ok) so the change is notified once, like Amazon sign-in.
  */
 async function noteStaleApps(db: D1Database) {
-  const row = await db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM shipments
-        WHERE archived_at IS NULL AND aggregator = 'web' AND status != 'delivered' AND tracking_number IS NOT NULL
-          AND julianday('now') - julianday(created_at) < 45
-          AND julianday('now') - julianday(COALESCE(client_checked_at, created_at)) > 0.5`,
-    )
-    .first<{ n: number }>();
-  const n = row?.n ?? 0;
-  const value = n > 0 ? "stale" : "ok";
-  const prev = await db.prepare("SELECT value, detail FROM client_state WHERE key = 'apps'").first<{ value: string; detail: string | null }>();
-  if (prev ? prev.value === value && prev.detail === String(n) : value === "ok") return;
-  await db
-    .prepare(
-      `INSERT INTO client_state (key, value, detail, updated_at) VALUES ('apps', ?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
-    )
-    .bind(value, String(n), now())
-    .run();
+  for (const uid of await activeUsers(db)) {
+    const row = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM shipments
+          WHERE user_id = ? AND archived_at IS NULL AND aggregator = 'web' AND status != 'delivered' AND tracking_number IS NOT NULL
+            AND julianday('now') - julianday(created_at) < 45
+            AND julianday('now') - julianday(COALESCE(client_checked_at, created_at)) > 0.5`,
+      )
+      .bind(uid)
+      .first<{ n: number }>();
+    const n = row?.n ?? 0;
+    const value = n > 0 ? "stale" : "ok";
+    const prev = await db.prepare("SELECT value, detail FROM client_state WHERE user_id = ? AND key = 'apps'").bind(uid).first<{ value: string; detail: string | null }>();
+    if (prev ? prev.value === value && prev.detail === String(n) : value === "ok") continue;
+    await db
+      .prepare(
+        `INSERT INTO client_state (user_id, key, value, detail, updated_at) VALUES (?, 'apps', ?, ?, ?)
+         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
+      )
+      .bind(uid, value, String(n), now())
+      .run();
+  }
 }
 
 /** Records the new state; false if another run got there first. */
-async function claim(db: D1Database, key: string, p: Seen | undefined, status: string, eta: string | null): Promise<boolean> {
+async function claim(db: D1Database, uid: Uid, key: string, p: Seen | undefined, status: string, eta: string | null): Promise<boolean> {
   const res = p
     ? await db
-        .prepare("UPDATE notify_state SET status = ?, eta_date = ? WHERE key = ? AND status IS ? AND eta_date IS ?")
-        .bind(status, eta, key, p.status, p.eta_date)
+        .prepare("UPDATE notify_state SET status = ?, eta_date = ? WHERE user_id = ? AND key = ? AND status IS ? AND eta_date IS ?")
+        .bind(status, eta, uid, key, p.status, p.eta_date)
         .run()
-    : await db.prepare("INSERT OR IGNORE INTO notify_state (key, status, eta_date) VALUES (?,?,?)").bind(key, status, eta).run();
+    : await db.prepare("INSERT OR IGNORE INTO notify_state (user_id, key, status, eta_date) VALUES (?,?,?,?)").bind(uid, key, status, eta).run();
   return (res.meta.changes ?? 0) > 0;
 }
 
 /** A change you made yourself (marked delivered, added by hand): note it without notifying. */
-export async function markSeen(db: D1Database, id: string) {
+export async function markSeen(db: D1Database, uid: Uid, id: string) {
   await db
     .prepare(
-      `INSERT INTO notify_state (key, status, eta_date) SELECT id, status, eta_date FROM shipments WHERE id = ?
-       ON CONFLICT (key) DO UPDATE SET status = excluded.status, eta_date = excluded.eta_date`,
+      `INSERT INTO notify_state (user_id, key, status, eta_date) SELECT user_id, id, status, eta_date FROM shipments WHERE id = ? AND user_id = ?
+       ON CONFLICT (user_id, key) DO UPDATE SET status = excluded.status, eta_date = excluded.eta_date`,
     )
-    .bind(id)
+    .bind(id, uid)
     .run();
 }
 
@@ -162,11 +171,11 @@ export async function sendOne(env: Env, handle: string, m: Message): Promise<"ok
       body: JSON.stringify({ handle, ...m }),
     });
     if (res.ok) {
-      await env.DB.prepare("UPDATE devices SET last_error = NULL WHERE handle = ? AND last_error IS NOT NULL").bind(handle).run();
+      await env.DB.prepare("UPDATE devices SET last_error = NULL WHERE /* all users: by device */ handle = ? AND last_error IS NOT NULL").bind(handle).run();
       return "ok";
     }
     if (res.status === 410) {
-      await env.DB.prepare("DELETE FROM devices WHERE handle = ?").bind(handle).run();
+      await env.DB.prepare("DELETE FROM devices WHERE /* all users: by device */ handle = ?").bind(handle).run();
       return "gone";
     }
     error = (await res.json<{ error?: string }>().catch(() => ({}) as { error?: string })).error ?? `relay: HTTP ${res.status}`;
@@ -174,29 +183,47 @@ export async function sendOne(env: Env, handle: string, m: Message): Promise<"ok
     error = `relay: ${err instanceof Error ? err.message : String(err)}`;
   }
   console.error("push failed", error);
-  await env.DB.prepare("UPDATE devices SET last_error = ? WHERE handle = ?").bind(error.slice(0, 300), handle).run();
+  await env.DB.prepare("UPDATE devices SET last_error = ? WHERE /* all users: by device */ handle = ?").bind(error.slice(0, 300), handle).run();
   return error;
 }
 
-export async function saveDevice(db: D1Database, handle: string, name: string | null, prefs: DevicePrefs) {
+/**
+ * A device turning notifications on. The handle comes from the relay and only that device knows
+ * it, so a device signed in as someone new (a shared iPad) moves to them.
+ */
+export async function saveDevice(db: D1Database, uid: Uid, handle: string, name: string | null, prefs: DevicePrefs) {
   const ts = now();
-  await db
-    .prepare(
-      `INSERT INTO devices (handle, name, prefs, created_at, updated_at) VALUES (?,?,?,?,?)
-       ON CONFLICT (handle) DO UPDATE SET name = excluded.name, prefs = excluded.prefs, updated_at = excluded.updated_at`,
-    )
-    .bind(handle, name, JSON.stringify(prefs), ts, ts)
-    .run();
+  await db.batch([
+    // Notifications held for quiet hours belong to whoever the device was signed in as.
+    db.prepare("DELETE FROM pending_notifications WHERE handle IN (SELECT handle FROM devices WHERE handle = ? AND user_id != ?)").bind(handle, uid),
+    db
+      .prepare(
+        `INSERT INTO devices (user_id, handle, name, prefs, created_at, updated_at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT (handle) DO UPDATE SET user_id = excluded.user_id, name = excluded.name, prefs = excluded.prefs, updated_at = excluded.updated_at`,
+      )
+      .bind(uid, handle, name, JSON.stringify(prefs), ts, ts),
+  ]);
 }
 
-export async function removeDevice(db: D1Database, handle: string) {
-  await db.prepare("DELETE FROM devices WHERE handle = ?").bind(handle).run();
+export async function removeDevice(db: D1Database, uid: Uid, handle: string) {
+  await db.prepare("DELETE FROM devices WHERE user_id = ? AND handle = ?").bind(uid, handle).run();
+}
+
+/** Whether this device is signed in as this person. */
+export async function ownsDevice(db: D1Database, uid: Uid, handle: string): Promise<boolean> {
+  return !!(await db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND handle = ?").bind(uid, handle).first());
+}
+
+/** This person's devices. */
+export async function deviceHandles(db: D1Database, uid: Uid): Promise<string[]> {
+  const { results } = await db.prepare("SELECT handle FROM devices WHERE user_id = ?").bind(uid).all<{ handle: string }>();
+  return results.map((r) => r.handle);
 }
 
 /** Devices with notifications on. Apps also register with none chosen, just to be woken for page reads. */
-export async function deviceCount(db: D1Database): Promise<number> {
+export async function deviceCount(db: D1Database, uid: Uid): Promise<number> {
   return (
-    (await db.prepare("SELECT COUNT(*) AS n FROM devices WHERE json_array_length(json_extract(prefs, '$.events')) > 0").first<{ n: number }>())?.n ?? 0
+    (await db.prepare("SELECT COUNT(*) AS n FROM devices WHERE user_id = ? AND json_array_length(json_extract(prefs, '$.events')) > 0").bind(uid).first<{ n: number }>())?.n ?? 0
   );
 }
 

@@ -10,7 +10,7 @@
   "scripts": {
     "track": "node --env-file-if-exists=.env src/cli/track.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --import ./test/setup.mjs --test \"test/**/*.test.ts\"",
     "dev": "wrangler dev --test-scheduled",
     "deploy": "node scripts/deploy.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

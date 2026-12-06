@@ -3,8 +3,8 @@
 // hours. When something is due and no device has read a page lately, the server sends a silent
 // push through the relay; the app gets a few seconds to read a page or two.
 import type { Env } from "./env.ts";
-import { getClientState, setClientState, webQueue } from "./db.ts";
-import { relayUrl } from "./notify.ts";
+import { activeUsers, getClientState, setClientState, webQueue, type Uid } from "./db.ts";
+import { deviceHandles, relayUrl } from "./notify.ts";
 
 const MIN = 60_000;
 /** Apple lets only a few silent pushes a hour through; asking more often just gets them dropped. */
@@ -26,17 +26,23 @@ export function shouldWake(o: { due: number; devices: number; lastWake: string |
   return true;
 }
 
+/** Wakes each person's devices when their own carrier-page reads are due. */
 export async function wakeApps(env: Env): Promise<number> {
+  let sent = 0;
+  for (const uid of await activeUsers(env.DB)) sent += await wakeFor(env, uid);
+  return sent;
+}
+
+async function wakeFor(env: Env, uid: Uid): Promise<number> {
   const db = env.DB;
-  const [due, devices, wake, read] = await Promise.all([
-    webQueue(db, Date.now(), env.TIMEZONE),
-    db.prepare("SELECT handle FROM devices").all<{ handle: string }>(),
-    getClientState(db, "wake"),
-    getClientState(db, "web"),
+  const [due, handles, wake, read] = await Promise.all([
+    webQueue(db, uid, Date.now(), env.TIMEZONE),
+    deviceHandles(db, uid),
+    getClientState(db, uid, "wake"),
+    getClientState(db, uid, "web"),
   ]);
-  const handles = devices.results.map((d) => d.handle);
   if (!shouldWake({ due: due.length, devices: handles.length, lastWake: wake?.updated_at ?? null, lastRead: read })) return 0;
-  await setClientState(db, "wake", "sent", String(due.length));
+  await setClientState(db, uid, "wake", "sent", String(due.length));
   let sent = 0;
   for (const handle of handles) {
     try {

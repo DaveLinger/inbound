@@ -24,7 +24,11 @@ import {
   packagesWithErrors,
   recentEmails,
   updateShipment,
+  lastEmailFrom,
+  serviceProblems,
+  OWNER,
   type EditableField,
+  type Uid,
 } from "./db.ts";
 import { SeventeenTrackError, seventeenTrackFrom } from "../carriers/seventeentrack.ts";
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
@@ -39,12 +43,13 @@ import { detectService } from "./notify-core.ts";
 import { clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
 import { GMAIL_SCRIPT_SENDER, gmailScript } from "./gmail-script.ts";
 import serverVersion from "../../server-version.json";
-import { describeSettings, saveSettings, SettingsError } from "./settings.ts";
-import { deviceCount, markSeen, notifyChanges, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
+import { describeSettings, saveSettings, SettingsError, withSettings } from "./settings.ts";
+import { deviceCount, markSeen, notifyChanges, ownsDevice, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
 
-export const app = new Hono<{ Bindings: Env }>();
+/** `uid` is the signed-in person; after sign-in, `c.env` carries their settings. */
+export const app = new Hono<{ Bindings: Env; Variables: { uid: Uid } }>();
 
 app.get("/health", (c) => c.text("ok"));
 
@@ -81,16 +86,23 @@ app.post("/api/gmail", async (c) => {
   if (!(await gmailTokenMatches(c.req.header("x-inbound-key") ?? "", c.env.APP_PASSWORD))) return c.json({ error: "wrong key; copy the script from Settings again" }, 401);
   const raw = await c.req.text();
   if (!raw.trim()) return c.json({ error: "send the raw email as the request body" }, 400);
-  const email = await parseRawEmail(raw, GMAIL_SCRIPT_SENDER, c.env.INGEST_ADDRESS ?? GMAIL_SCRIPT_SENDER);
-  const r = await ingestEmail(c.env, email, { skipSenderCheck: true, dedupe: true });
-  if (r.outcome === "created" || r.outcome === "updated") c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
+  // The script's key is the owner's (derived from APP_PASSWORD).
+  const env = await withSettings(c.env, OWNER);
+  const email = await parseRawEmail(raw, GMAIL_SCRIPT_SENDER, env.INGEST_ADDRESS ?? GMAIL_SCRIPT_SENDER);
+  const r = await ingestEmail(env, OWNER, email, { skipSenderCheck: true, dedupe: true });
+  if (r.outcome === "created" || r.outcome === "updated") c.executionCtx.waitUntil(notifyChanges(env).catch((e) => console.error("notify", e)));
   return c.json({ outcome: r.outcome });
 });
 
 // Everything else needs the app password: basic auth (any username) or the web page's cookie.
 app.use("*", async (c, next) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
-  if (await isSignedIn(c.req.raw, c.env.APP_PASSWORD)) return next();
+  if (await isSignedIn(c.req.raw, c.env.APP_PASSWORD)) {
+    // The server password is the owner's sign-in.
+    c.set("uid", OWNER);
+    c.env = await withSettings(c.env, OWNER);
+    return next();
+  }
   // A browser opening a page goes to the sign-in page; API callers get a plain 401 (no
   // WWW-Authenticate, so a browser never shows its own password prompt).
   if (c.req.method === "GET" && !c.req.path.startsWith("/api/")) return c.redirect("/login");
@@ -101,19 +113,20 @@ app.use("*", async (c, next) => {
 app.get("/", (c) => c.html(PAGE, 200, { "Cache-Control": "no-cache" }));
 
 app.get("/api/shipments", async (c) => {
-  return c.json(await listShipments(c.env.DB, { archived: c.req.query("archived") === "1" }));
+  return c.json(await listShipments(c.env.DB, c.var.uid, { archived: c.req.query("archived") === "1" }));
 });
 
 app.get("/api/shipments/:id", async (c) => {
-  let s = await getShipment(c.env.DB, c.req.param("id"));
+  const uid = c.var.uid;
+  let s = await getShipment(c.env.DB, uid, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
   // Imported history is looked up once, when first opened, never on a schedule.
-  if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, s.id))!;
+  if (await lookupImportedOnce(c.env.DB, c.env, s)) s = (await getShipment(c.env.DB, uid, s.id))!;
   return c.json({
     ...s,
     tracking: trackingNote(s),
     events: await getEvents(c.env.DB, s.id, c.env.TIMEZONE),
-    source_email: await getSourceEmail(c.env.DB, s.source_email_id),
+    source_email: await getSourceEmail(c.env.DB, uid, s.source_email_id),
   });
 });
 
@@ -138,12 +151,12 @@ app.post("/api/shipments", async (c) => {
     carrier = candidates.find((k) => passesChecksum(k, number)) ?? candidates[0];
   }
   if (number) {
-    const existing = await findByTracking(c.env.DB, number);
+    const existing = await findByTracking(c.env.DB, c.var.uid, number);
     if (existing) return c.json({ error: `You're already tracking that number as "${existing.title}".`, shipment: existing }, 409);
   }
   if (!number && !body.title) return c.json({ error: "tracking_number or title required" }, 400);
 
-  const s = await createShipment(c.env.DB, {
+  const s = await createShipment(c.env.DB, c.var.uid, {
     title: body.title?.trim() || number || "Package",
     carrier: carrier ?? null,
     carrierName: other ? body.carrier_name?.trim() || null : null,
@@ -157,15 +170,16 @@ app.post("/api/shipments", async (c) => {
     createdVia: "app",
   });
   const poll = s.carrier && s.tracking_number ? await pollOne(c.env.DB, c.env, s) : undefined;
-  return c.json({ shipment: await getShipment(c.env.DB, s.id), poll }, 201);
+  return c.json({ shipment: await getShipment(c.env.DB, c.var.uid, s.id), poll }, 201);
 });
 
 app.patch("/api/shipments/:id", async (c) => {
+  const uid = c.var.uid;
   const patch = await c.req.json<Partial<Record<EditableField, string | number | null>>>();
   if (patch.tracking_number) {
     patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
     // One package per number, as when adding.
-    const other = await findByTracking(c.env.DB, patch.tracking_number);
+    const other = await findByTracking(c.env.DB, uid, patch.tracking_number);
     if (other && other.id !== c.req.param("id")) {
       return c.json({ error: `You're already tracking that number as "${other.title}".`, shipment: other }, 409);
     }
@@ -185,19 +199,19 @@ app.patch("/api/shipments/:id", async (c) => {
   if (patch.needs_review === undefined) patch.needs_review = 0;
   // A new number or carrier starts tracking over: check it now, through the usual carrier → 17TRACK → apps order.
   // (The edit forms send every field, so only a real change counts.)
-  const before = await getShipment(c.env.DB, c.req.param("id"));
+  const before = await getShipment(c.env.DB, uid, c.req.param("id"));
+  if (!before) return c.json({ error: "not found" }, 404);
   const retrack =
-    !!before &&
     ((!!patch.tracking_number && patch.tracking_number !== before.tracking_number) ||
       (patch.carrier !== undefined && patch.carrier !== null && patch.carrier !== before.carrier));
   if (retrack) patch.next_poll_at = new Date().toISOString();
-  let s = await updateShipment(c.env.DB, c.req.param("id"), patch);
+  let s = await updateShipment(c.env.DB, uid, before.id, patch);
   if (s && retrack && s.carrier && s.tracking_number && !s.archived_at) {
     await pollOne(c.env.DB, c.env, s);
-    s = await getShipment(c.env.DB, s.id);
+    s = await getShipment(c.env.DB, uid, s.id);
   }
   // Your own edit (a new date, say) isn't news to send you.
-  if (s) await markSeen(c.env.DB, s.id);
+  if (s) await markSeen(c.env.DB, uid, s.id);
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
 });
 
@@ -217,12 +231,12 @@ app.post("/api/import", async (c) => {
     delivered: rows.filter((r) => r.status === "delivered").length,
   };
   if (c.req.query("dry_run") === "1") return c.json({ ...summary, dry_run: true, rows: rows.slice(0, 50) });
-  const { inserted, polling } = await insertImported(c.env.DB, rows);
+  const { inserted, polling } = await insertImported(c.env.DB, c.var.uid, rows);
   return c.json({ ...summary, imported: inserted, skipped: rows.length - inserted, polling });
 });
 
 app.post("/api/shipments/:id/delivered", async (c) => {
-  const s = await updateShipment(c.env.DB, c.req.param("id"), {
+  const s = await updateShipment(c.env.DB, c.var.uid, c.req.param("id"), {
     status: "delivered",
     status_text: "Marked delivered",
     delivered_at: new Date().toISOString(),
@@ -234,12 +248,12 @@ app.post("/api/shipments/:id/delivered", async (c) => {
 });
 
 app.post("/api/shipments/:id/archive", async (c) => {
-  const s = await updateShipment(c.env.DB, c.req.param("id"), { archived_at: new Date().toISOString(), next_poll_at: null });
+  const s = await updateShipment(c.env.DB, c.var.uid, c.req.param("id"), { archived_at: new Date().toISOString(), next_poll_at: null });
   return s ? c.json(s) : c.json({ error: "not found" }, 404);
 });
 
 app.post("/api/shipments/:id/refresh", async (c) => {
-  const s = await getShipment(c.env.DB, c.req.param("id"));
+  const s = await getShipment(c.env.DB, c.var.uid, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
   const out = await pollOne(c.env.DB, c.env, s);
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
@@ -247,15 +261,19 @@ app.post("/api/shipments/:id/refresh", async (c) => {
 });
 
 app.delete("/api/shipments/:id", async (c) => {
-  await deleteShipment(c.env.DB, c.req.param("id"));
+  await deleteShipment(c.env.DB, c.var.uid, c.req.param("id"));
   return c.body(null, 204);
 });
 
-app.post("/api/poll", async (c) => c.json(await pollDue(c.env.DB, c.env)));
+// Runs everyone's due lookups, like the cron: the owner's tool, for testing.
+app.post("/api/poll", async (c) => {
+  if (c.var.uid !== OWNER) return c.json({ error: "not found" }, 404);
+  return c.json(await pollDue(c.env.DB, (uid) => withSettings(c.env, uid)));
+});
 
-app.get("/api/history", async (c) => c.json(await historyStats(c.env.DB)));
+app.get("/api/history", async (c) => c.json(await historyStats(c.env.DB, c.var.uid)));
 app.get("/api/dashboard", async (c) => {
-  const [stats, amazon] = await Promise.all([dashboardStats(c.env.DB), getClientState(c.env.DB, "amazon")]);
+  const [stats, amazon] = await Promise.all([dashboardStats(c.env.DB, c.var.uid), getClientState(c.env.DB, c.var.uid, "amazon")]);
   return c.json({ ...stats, amazon });
 });
 
@@ -263,7 +281,7 @@ app.get("/api/dashboard", async (c) => {
 
 /** What the app should check, plus the last sign-in state it reported. */
 app.get("/api/client/amazon/queue", async (c) => {
-  const [items, state] = await Promise.all([amazonQueue(c.env.DB), getClientState(c.env.DB, "amazon")]);
+  const [items, state] = await Promise.all([amazonQueue(c.env.DB, c.var.uid), getClientState(c.env.DB, c.var.uid, "amazon")]);
   return c.json({ state, items });
 });
 
@@ -271,29 +289,30 @@ app.get("/api/client/amazon/queue", async (c) => {
 app.post("/api/client/amazon/state", async (c) => {
   const b = await c.req.json<{ state?: string; detail?: string }>().catch(() => ({}) as { state?: string; detail?: string });
   if (!b.state || !["signed_in", "signed_out", "challenge"].includes(b.state)) return c.json({ error: "state must be signed_in, signed_out or challenge" }, 400);
-  await setClientState(c.env.DB, "amazon", b.state, typeof b.detail === "string" ? b.detail.slice(0, 300) : null);
+  await setClientState(c.env.DB, c.var.uid, "amazon", b.state, typeof b.detail === "string" ? b.detail.slice(0, 300) : null);
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
-  return c.json(await getClientState(c.env.DB, "amazon"));
+  return c.json(await getClientState(c.env.DB, c.var.uid, "amazon"));
 });
 
 /** One package's page, as the app read it (or why it couldn't). See parseClientUpdate for the fields. */
 app.post("/api/shipments/:id/client-update", async (c) => {
-  const s = await getShipment(c.env.DB, c.req.param("id"));
+  const uid = c.var.uid;
+  const s = await getShipment(c.env.DB, uid, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
   const parsed = parseClientUpdate(await c.req.json().catch(() => null));
   if ("errors" in parsed) return c.json({ error: parsed.errors.join("; "), errors: parsed.errors }, 400);
   const u = parsed.update;
   // Being able to read any page means the session works; a sign-in or bot wall means it doesn't.
-  if (u.error === "signed_out" || u.error === "challenge") await setClientState(c.env.DB, u.source, u.error, null);
-  else if (!u.error) await setClientState(c.env.DB, u.source, "signed_in", null);
+  if (u.error === "signed_out" || u.error === "challenge") await setClientState(c.env.DB, uid, u.source, u.error, null);
+  else if (!u.error) await setClientState(c.env.DB, uid, u.source, "signed_in", null);
   const note = await applyClientUpdate(c.env.DB, s, u);
   // Merged into the package already tracking that number: answer with that one.
-  if (note.merged) return c.json({ shipment: await getShipment(c.env.DB, note.merged), ...note });
-  const fresh = (await getShipment(c.env.DB, s.id))!;
+  if (note.merged) return c.json({ shipment: await getShipment(c.env.DB, uid, note.merged), ...note });
+  const fresh = (await getShipment(c.env.DB, uid, s.id))!;
   // A carrier number from the page: look it up now rather than at the next cron tick.
   const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
-  return c.json({ shipment: poll ? await getShipment(c.env.DB, s.id) : fresh, ...note, poll });
+  return c.json({ shipment: poll ? await getShipment(c.env.DB, uid, s.id) : fresh, ...note, poll });
 });
 // ---- Native apps: carrier tracking pages (USPS), read on the device when the API can't. ----
 
@@ -304,12 +323,13 @@ const WEB_CLAIM_MS = 3 * 60 * 1000;
 
 /** Packages to look up on the carrier's website now. Empty for a while after a robot check. */
 app.get("/api/client/web/queue", async (c) => {
-  const state = await getClientState(c.env.DB, "web");
+  const uid = c.var.uid;
+  const state = await getClientState(c.env.DB, uid, "web");
   const pausedUntil = state?.value === "challenge" ? new Date(Date.parse(state.updated_at) + WEB_PAUSE_MS).toISOString() : null;
   if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return c.json({ paused_until: pausedUntil, items: [] });
-  const due = await webQueue(c.env.DB, Date.now(), c.env.TIMEZONE);
+  const due = await webQueue(c.env.DB, uid, Date.now(), c.env.TIMEZONE);
   // A device reads at most 6 per run, so only those are reserved; the rest stay free for another device.
-  const mine = await claimWebItems(c.env.DB, due.slice(0, 6).map((d) => d.id), WEB_CLAIM_MS);
+  const mine = await claimWebItems(c.env.DB, uid, due.slice(0, 6).map((d) => d.id), WEB_CLAIM_MS);
   return c.json({ paused_until: null, items: due.filter((d) => mine.has(d.id)) });
 });
 
@@ -318,24 +338,25 @@ app.get("/api/client/web/queue", async (c) => {
  * strings. Inbound reads them here (src/carriers/web-read.ts). `stop` tells the app to end its run.
  */
 app.post("/api/shipments/:id/web-read", async (c) => {
-  const s = await getShipment(c.env.DB, c.req.param("id"));
+  const uid = c.var.uid;
+  const s = await getShipment(c.env.DB, uid, c.req.param("id"));
   if (!s) return c.json({ error: "not found" }, 404);
   if (!s.carrier || !s.tracking_number) return c.json({ error: "no carrier number" }, 400);
   const page = parseWebPage(await c.req.json().catch(() => null));
   if (!page) return c.json({ error: "expected a JSON object" }, 400);
   const read = readWebPage(s.carrier, s.tracking_number, page);
   if ("error" in read) {
-    await recordWebError(c.env.DB, s.id, read.error);
-    if (read.error === "challenge") await setClientState(c.env.DB, "web", "challenge", s.carrier);
+    await recordWebError(c.env.DB, s, read.error);
+    if (read.error === "challenge") await setClientState(c.env.DB, uid, "web", "challenge", s.carrier);
     return c.json({ ok: false, error: read.error, stop: read.error === "challenge" });
   }
   const result = pickupRule(c.env, read.result);
   const changed = await applyWebRead(c.env.DB, s, result);
-  await setClientState(c.env.DB, "web", "ok", s.carrier);
+  await setClientState(c.env.DB, uid, "web", "ok", s.carrier);
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
   return c.json({ ok: true, changed, status: result.status, status_text: result.statusText, eta_date: result.etaDate ?? null, stop: false });
 });
-app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
+app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB, c.var.uid)));
 
 /**
  * For the apps' Settings and Debug screens: which keys the server has (yes or no, never the
@@ -343,15 +364,16 @@ app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB)));
  */
 app.get("/api/status", async (c) => {
   const e = c.env;
-  const [amazon, web, problems, services] = await Promise.all([
-    getClientState(e.DB, "amazon"),
-    getClientState(e.DB, "web"),
-    packagesWithErrors(e.DB),
-    e.DB.prepare("SELECT key, value, detail FROM client_state WHERE value != 'ok' AND (key LIKE 'key:%' OR key IN ('17track', 'apps'))").all<{ key: string; value: string; detail: string | null }>(),
+  const uid = c.var.uid;
+  const [amazon, web, problems, services, gmail] = await Promise.all([
+    getClientState(e.DB, uid, "amazon"),
+    getClientState(e.DB, uid, "web"),
+    packagesWithErrors(e.DB, uid),
+    serviceProblems(e.DB, uid),
+    lastEmailFrom(e.DB, uid, GMAIL_SCRIPT_SENDER),
   ]);
-  const gmail = await e.DB.prepare("SELECT MAX(received_at) AS at FROM emails WHERE envelope_from = ?").bind(GMAIL_SCRIPT_SENDER).first<{ at: string | null }>();
   // Tracking that has stopped, worded like its notification.
-  const health = services.results.flatMap((r) => {
+  const health = services.flatMap((r) => {
     const n = detectService(r.key, r.value, r.detail, null);
     return n ? [{ title: n.title, detail: n.detail ?? "" }] : [];
   });
@@ -370,10 +392,10 @@ app.get("/api/status", async (c) => {
     web,
     health,
     /** When the Gmail script last sent an email; null if it never has. */
-    gmail_script_last: gmail?.at ?? null,
+    gmail_script_last: gmail,
     problems,
-    push: { relay: relayUrl(e), devices: await deviceCount(e.DB) },
-    ai_spend: await aiSpend(e.DB),
+    push: { relay: relayUrl(e), devices: await deviceCount(e.DB, uid) },
+    ai_spend: await aiSpend(e.DB, uid),
     server_version: serverVersion.version,
   });
 });
@@ -383,16 +405,16 @@ app.get("/api/status", async (c) => {
  * a Worker secret, which the apps can't change; "app" = saved here), never the keys. PUT takes
  * any subset; see saveSettings. New keys are tried first and refused if the service says no.
  */
-app.get("/api/settings", async (c) => c.json(await describeSettings(c.env)));
+app.get("/api/settings", async (c) => c.json(await describeSettings(c.env, c.var.uid)));
 app.put("/api/settings", async (c) => {
   const body = await c.req.json().catch(() => null);
   try {
-    await saveSettings(c.env, body);
+    await saveSettings(c.env, c.var.uid, body);
   } catch (e) {
     if (e instanceof SettingsError) return c.json({ error: e.message, field: e.field }, e.status);
     throw e;
   }
-  return c.json(await describeSettings(c.env));
+  return c.json(await describeSettings(await withSettings(c.env, c.var.uid), c.var.uid));
 });
 
 /** Remaining 17TRACK credits (each fallback registration spends one). */
@@ -409,6 +431,8 @@ app.get("/api/17track/quota", async (c) => {
 
 /** The Gmail script, filled in with this server's address and its send-only key. */
 app.get("/api/gmail/script", async (c) => {
+  // Its key is derived from the server password, so it files mail as the owner's.
+  if (c.var.uid !== OWNER) return c.json({ error: "not found" }, 404);
   const endpoint = new URL("/api/gmail", c.req.url).toString();
   return c.text(gmailScript(endpoint, await gmailToken(c.env.APP_PASSWORD!)), 200, { "Cache-Control": "no-store" });
 });
@@ -419,8 +443,8 @@ app.post("/api/ingest", async (c) => {
   if (!raw.trim()) return c.json({ error: "send the raw email as the request body" }, 400);
   const email = await parseRawEmail(raw, "replay@local", c.env.INGEST_ADDRESS ?? "replay@local");
   const dryRun = c.req.query("dry_run") === "1";
-  if (dryRun) return c.json(await analyzeEmail(c.env, email));
-  return c.json(await ingestEmail(c.env, email, { skipSenderCheck: true }));
+  if (dryRun) return c.json(await analyzeEmail(c.env, c.var.uid, email));
+  return c.json(await ingestEmail(c.env, c.var.uid, email, { skipSenderCheck: true }));
 });
 
 // --- Push notifications ---
@@ -434,7 +458,7 @@ app.put("/api/devices", async (c) => {
   const prefs = parsePrefs(b.prefs);
   if (typeof b.handle !== "string" || b.handle.length < 20 || b.handle.length > 600) return c.json({ error: "handle is required" }, 400);
   if (!prefs) return c.json({ error: "prefs is required" }, 400);
-  await saveDevice(c.env.DB, b.handle, typeof b.name === "string" ? b.name.slice(0, 100) : null, prefs);
+  await saveDevice(c.env.DB, c.var.uid, b.handle, typeof b.name === "string" ? b.name.slice(0, 100) : null, prefs);
   return c.json({ ok: true, prefs });
 });
 
@@ -442,7 +466,7 @@ app.put("/api/devices", async (c) => {
 app.post("/api/devices/remove", async (c) => {
   const b = await c.req.json<{ handle?: unknown }>().catch(() => ({}) as Record<string, unknown>);
   if (typeof b.handle !== "string") return c.json({ error: "handle is required" }, 400);
-  await removeDevice(c.env.DB, b.handle);
+  await removeDevice(c.env.DB, c.var.uid, b.handle);
   return c.json({ ok: true });
 });
 
@@ -450,6 +474,7 @@ app.post("/api/devices/remove", async (c) => {
 app.post("/api/devices/test", async (c) => {
   const b = await c.req.json<{ handle?: unknown }>().catch(() => ({}) as Record<string, unknown>);
   if (typeof b.handle !== "string") return c.json({ error: "handle is required" }, 400);
+  if (!(await ownsDevice(c.env.DB, c.var.uid, b.handle))) return c.json({ error: "This device's notifications are off or the app was reinstalled. Turn them on again." }, 410);
   const r = await sendOne(c.env, b.handle, { title: "Inbound", body: "Notifications are working.", threadId: "inbound-test" });
   if (r === "ok") return c.json({ ok: true });
   if (r === "gone") return c.json({ error: "This device's notifications are off or the app was reinstalled. Turn them on again." }, 410);

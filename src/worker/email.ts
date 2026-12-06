@@ -13,9 +13,12 @@ import {
   emailSeen,
   logEmail,
   recordAiUsage,
+  OWNER,
+  type Uid,
 } from "./db.ts";
 import type { Env } from "./env.ts";
 import { notifyChanges } from "./notify.ts";
+import { withSettings } from "./settings.ts";
 
 export interface IngestOutcome {
   outcome: "created" | "updated" | "ignored" | "rejected" | "verification" | "error" | "duplicate";
@@ -59,7 +62,7 @@ export async function parseRawEmail(raw: ArrayBuffer | ReadableStream | string, 
 }
 
 /** Rules, then Claude when it can help. Saves nothing; the dry-run endpoint uses it directly. */
-export async function analyzeEmail(env: Env, email: InboundEmail): Promise<ParseResult> {
+export async function analyzeEmail(env: Env, uid: Uid, email: InboundEmail): Promise<ParseResult> {
   let result = parseEmail(email, { ownerName: env.OWNER_NAME });
   if (result.kind === "gmail_verification") return result;
 
@@ -69,7 +72,7 @@ export async function analyzeEmail(env: Env, email: InboundEmail): Promise<Parse
     try {
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
       const ai = await extractWithClaude(client, email, result, env.OWNER_NAME, (u) =>
-        recordAiUsage(env.DB, "email", u).catch((e) => console.error("recording AI usage failed", e)),
+        recordAiUsage(env.DB, uid, "email", u).catch((e) => console.error("recording AI usage failed", e)),
       );
       if (ai) result = mergeExtraction(email, result, ai);
     } catch (err) {
@@ -82,12 +85,13 @@ export async function analyzeEmail(env: Env, email: InboundEmail): Promise<Parse
 }
 
 /** `dedupe`: skip an email already read (same Message-ID). Replays for testing leave it off. */
-export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSenderCheck?: boolean; dedupe?: boolean } = {}): Promise<IngestOutcome> {
+/** `env` is that person's (withSettings for `uid`): their forwarder, name and keys. */
+export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts: { skipSenderCheck?: boolean; dedupe?: boolean } = {}): Promise<IngestOutcome> {
   const emailId = crypto.randomUUID();
-  if (opts.dedupe && email.messageId && (await emailSeen(env.DB, email.messageId)))
+  if (opts.dedupe && email.messageId && (await emailSeen(env.DB, uid, email.messageId)))
     return { outcome: "duplicate", emailId, shipmentIds: [], reason: "already read" };
   const log = (outcome: IngestOutcome["outcome"], result?: ParseResult, extra?: Record<string, unknown>) =>
-    logEmail(env.DB, {
+    logEmail(env.DB, uid, {
       id: emailId,
       envelopeFrom: email.envelopeFrom,
       fromHeader: `${email.fromName} <${email.fromAddress}>`,
@@ -104,7 +108,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     return { outcome: "rejected", emailId, shipmentIds: [], reason: "untrusted sender" };
   }
 
-  const result = await analyzeEmail(env, email);
+  const result = await analyzeEmail(env, uid, email);
   if (result.kind === "gmail_verification") {
     // Surfaced in the web UI's email log; Dave clicks the link or enters the code.
     console.log("Gmail forwarding verification", result.verification);
@@ -121,16 +125,16 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
   let created = false;
   for (const p of result.shipments) {
     let existing = p.trackingNumber
-      ? await findByTracking(env.DB, p.trackingNumber)
+      ? await findByTracking(env.DB, uid, p.trackingNumber)
       : p.orderNumber
-        ? await findByOrderNumber(env.DB, p.orderNumber, amazonShipmentId(p.trackUrl))
+        ? await findByOrderNumber(env.DB, uid, p.orderNumber, amazonShipmentId(p.trackUrl))
         : null;
     // A tracking email for a label we already know about (from its receipt) fills in the number.
     // A label you bought to yourself is waiting under your own name.
     const labelFor = p.direction === "outbound" ? p.merchant : result.parser === "pirateship-to-me" ? env.OWNER_NAME : undefined;
     if (!existing && p.trackingNumber && labelFor) {
-      const label = await findLabelAwaitingNumber(env.DB, labelFor, p.direction);
-      if (label) existing = await attachTrackingNumber(env.DB, label.id, p.carrier ?? null, p.trackingNumber);
+      const label = await findLabelAwaitingNumber(env.DB, uid, labelFor, p.direction);
+      if (label) existing = await attachTrackingNumber(env.DB, uid, label.id, p.carrier ?? null, p.trackingNumber);
     }
     if (existing) {
       await applyEmailUpdate(env.DB, existing, p, emailId);
@@ -139,7 +143,7 @@ export async function ingestEmail(env: Env, email: InboundEmail, opts: { skipSen
     }
     // Carrier notices about a number we don't track yet still create an entry:
     // that's how UPS My Choice / Informed Delivery packages get in.
-    const s = await createShipment(env.DB, {
+    const s = await createShipment(env.DB, uid, {
       title: p.title ?? p.merchant ?? p.trackingNumber ?? "Package",
       carrier: p.carrier ?? null,
       carrierName: p.carrierName ?? null,
@@ -175,15 +179,27 @@ export function needsReview(p: { confidence: string; trackingNumber?: string | n
   return p.confidence === "low" && !!p.trackingNumber;
 }
 
+/**
+ * Whose forwarding address this is. Today that's the owner's: their saved address, or any
+ * address when none is set (a fresh server). Null rejects the email.
+ */
+export async function recipientUser(env: Env, to: string): Promise<Uid | null> {
+  const owner = await withSettings(env, OWNER);
+  if (!owner.INGEST_ADDRESS || to.toLowerCase() === owner.INGEST_ADDRESS.toLowerCase()) return OWNER;
+  return null;
+}
+
 /** Cloudflare `email` handler entry point. */
-export async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<void> {
-  if (env.INGEST_ADDRESS && message.to.toLowerCase() !== env.INGEST_ADDRESS.toLowerCase()) {
+export async function handleEmail(message: ForwardableEmailMessage, rawEnv: Env): Promise<void> {
+  const uid = await recipientUser(rawEnv, message.to);
+  if (uid === null) {
     message.setReject("Unknown recipient");
     return;
   }
+  const env = await withSettings(rawEnv, uid);
   try {
     const email = await parseRawEmail(message.raw, message.from, message.to);
-    const r = await ingestEmail(env, email, { dedupe: true });
+    const r = await ingestEmail(env, uid, email, { dedupe: true });
     console.log(`email ${r.emailId}: ${r.outcome}`, r.shipmentIds);
     if (r.outcome === "created" || r.outcome === "updated") await notifyChanges(env).catch((e) => console.error("notify", e));
   } catch (err) {

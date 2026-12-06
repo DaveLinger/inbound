@@ -8,8 +8,19 @@ import type { ClientUpdate } from "./client-update.ts";
 import { tidyScan, webTrackUrl } from "../carriers/web-read.ts";
 import { needsPageRead, webCheckDue } from "./cadence.ts";
 
+/**
+ * A person on this server. Branded so a stray number can't be passed where a user is meant: one
+ * comes only from signing in (auth), a row already loaded for that person, or OWNER.
+ * Every query on a per-person table filters by it (test/isolation.test.ts checks).
+ */
+export type Uid = number & { readonly __uid: true };
+/** The server's owner; on a self-hosted server, the only person. */
+export const OWNER = 1 as Uid;
+export const asUid = (n: number) => n as Uid;
+
 export interface Shipment {
   id: string;
+  user_id: Uid;
   title: string;
   carrier: CarrierId | null;
   /** A carrier Inbound can't track ("DHL"), shown instead; `carrier` is null then. */
@@ -110,27 +121,28 @@ export function eventMs(ts: string, tz: string): number {
   }
 }
 
-export async function listShipments(db: D1Database, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
+export async function listShipments(db: D1Database, uid: Uid, opts: { archived?: boolean } = {}): Promise<Shipment[]> {
   // started_at: the first real carrier scan (not just "label created"), for the progress fill.
   const sql = opts.archived
-    ? "SELECT * FROM shipments WHERE archived_at IS NOT NULL ORDER BY julianday(COALESCE(delivered_at, archived_at)) DESC"
+    ? "SELECT * FROM shipments WHERE user_id = ? AND archived_at IS NOT NULL ORDER BY julianday(COALESCE(delivered_at, archived_at)) DESC, created_at DESC, id"
     : `SELECT s.*, (SELECT MIN(e.timestamp) FROM events e
                      WHERE e.shipment_id = s.id AND e.status NOT IN ('label_created', 'unknown')) AS started_at
-       FROM shipments s WHERE s.archived_at IS NULL
+       FROM shipments s WHERE s.user_id = ? AND s.archived_at IS NULL
        ORDER BY CASE s.status WHEN 'delivered' THEN 1 ELSE 0 END,
                 s.eta_date IS NULL, s.eta_date, s.created_at DESC`;
-  const { results } = await db.prepare(sql).all<Shipment>();
+  const { results } = await db.prepare(sql).bind(uid).all<Shipment>();
   return results;
 }
 
 /** The Packages dashboard's activity feed: latest tracking events on active packages. */
-export async function dashboardStats(db: D1Database) {
+export async function dashboardStats(db: D1Database, uid: Uid) {
   const { results } = await db
     .prepare(
       `SELECT e.timestamp, e.status, e.description, e.location, s.id AS shipment_id, s.title, s.carrier, s.direction
          FROM events e JOIN shipments s ON s.id = e.shipment_id
-        WHERE s.archived_at IS NULL ORDER BY julianday(e.timestamp) DESC LIMIT 7`,
+        WHERE s.user_id = ? AND s.archived_at IS NULL ORDER BY julianday(e.timestamp) DESC LIMIT 7`,
     )
+    .bind(uid)
     .all<{ description: string }>();
   return { recent: results.map((e) => ({ ...e, description: tidyScan(e.description) })) };
 }
@@ -141,27 +153,27 @@ const KIND = "CASE WHEN carrier IS NOT NULL THEN carrier WHEN merchant LIKE 'Ama
 const WHEN = "COALESCE(delivered_at, created_at)";
 
 /** History for the Archive screen (and the phone's Stats tab), from the whole table. */
-export async function historyStats(db: D1Database) {
+export async function historyStats(db: D1Database, uid: Uid) {
   const [yearly, monthly, totals, busiest, recent, kinds] = await db.batch([
-    db.prepare(`SELECT strftime('%Y', ${WHEN}) AS bucket, ${KIND} AS kind, COUNT(*) AS n FROM shipments GROUP BY 1, 2`),
+    db.prepare(`SELECT strftime('%Y', ${WHEN}) AS bucket, ${KIND} AS kind, COUNT(*) AS n FROM shipments WHERE user_id = ? GROUP BY 1, 2`).bind(uid),
     db.prepare(
       `SELECT strftime('%Y-%m', ${WHEN}) AS bucket, ${KIND} AS kind, COUNT(*) AS n
-         FROM shipments WHERE julianday(${WHEN}) >= julianday('now', 'start of month', '-11 months') GROUP BY 1, 2`,
-    ),
+         FROM shipments WHERE user_id = ? AND julianday(${WHEN}) >= julianday('now', 'start of month', '-11 months') GROUP BY 1, 2`,
+    ).bind(uid),
     db.prepare(
       `SELECT COUNT(*) AS total, MIN(created_at) AS since,
               SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now')) AS this_year,
               SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now', '-1 year')) AS last_year,
               SUM(strftime('%Y', ${WHEN}) = strftime('%Y', 'now', '-1 year')
                   AND strftime('%m-%d', ${WHEN}) <= strftime('%m-%d', 'now')) AS last_year_to_date
-         FROM shipments`,
-    ),
-    db.prepare(`SELECT strftime('%Y-%m', ${WHEN}) AS month, COUNT(*) AS n FROM shipments GROUP BY 1 ORDER BY 2 DESC LIMIT 1`),
+         FROM shipments WHERE user_id = ?`,
+    ).bind(uid),
+    db.prepare(`SELECT strftime('%Y-%m', ${WHEN}) AS month, COUNT(*) AS n FROM shipments WHERE user_id = ? GROUP BY 1 ORDER BY 2 DESC LIMIT 1`).bind(uid),
     db.prepare(
       `SELECT id, title, carrier, merchant, direction, delivered_at FROM shipments
-        WHERE delivered_at IS NOT NULL ORDER BY julianday(delivered_at) DESC LIMIT 8`,
-    ),
-    db.prepare(`SELECT ${KIND} AS kind, COUNT(*) AS n FROM shipments GROUP BY 1`),
+        WHERE user_id = ? AND delivered_at IS NOT NULL ORDER BY julianday(delivered_at) DESC LIMIT 8`,
+    ).bind(uid),
+    db.prepare(`SELECT ${KIND} AS kind, COUNT(*) AS n FROM shipments WHERE user_id = ? GROUP BY 1`).bind(uid),
   ]);
   return {
     yearly: yearly!.results,
@@ -173,21 +185,22 @@ export async function historyStats(db: D1Database) {
   };
 }
 
-export async function getShipment(db: D1Database, id: string): Promise<Shipment | null> {
-  return db.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first<Shipment>();
+/** Someone else's package reads as missing. */
+export async function getShipment(db: D1Database, uid: Uid, id: string): Promise<Shipment | null> {
+  return db.prepare("SELECT * FROM shipments WHERE id = ? AND user_id = ?").bind(id, uid).first<Shipment>();
 }
 
 /** The email a shipment came from (or first matched), for the detail panel's Source line. */
-export async function getSourceEmail(db: D1Database, id: string | null) {
+export async function getSourceEmail(db: D1Database, uid: Uid, id: string | null) {
   if (!id) return null;
   return db
-    .prepare("SELECT id, received_at, from_header, envelope_from, subject FROM emails WHERE id = ?")
-    .bind(id)
+    .prepare("SELECT id, received_at, from_header, envelope_from, subject FROM emails WHERE id = ? AND user_id = ?")
+    .bind(id, uid)
     .first<{ id: string; received_at: string; from_header: string | null; envelope_from: string | null; subject: string | null }>();
 }
 
-export async function findByTracking(db: D1Database, trackingNumber: string): Promise<Shipment | null> {
-  return db.prepare("SELECT * FROM shipments WHERE tracking_number = ?").bind(trackingNumber).first<Shipment>();
+export async function findByTracking(db: D1Database, uid: Uid, trackingNumber: string): Promise<Shipment | null> {
+  return db.prepare("SELECT * FROM shipments WHERE user_id = ? AND tracking_number = ?").bind(uid, trackingNumber).first<Shipment>();
 }
 
 /**
@@ -197,11 +210,11 @@ export async function findByTracking(db: D1Database, trackingNumber: string): Pr
  * A store's number-less email ("Your package has been delivered") with no shipmentId also matches
  * a package we already track by number.
  */
-export async function findByOrderNumber(db: D1Database, orderNumber: string, shipmentId?: string): Promise<Shipment | null> {
+export async function findByOrderNumber(db: D1Database, uid: Uid, orderNumber: string, shipmentId?: string): Promise<Shipment | null> {
   const all = (
     await db
-      .prepare("SELECT * FROM shipments WHERE order_number = ? ORDER BY created_at")
-      .bind(orderNumber)
+      .prepare("SELECT * FROM shipments WHERE user_id = ? AND order_number = ? ORDER BY created_at")
+      .bind(uid, orderNumber)
       .all<Shipment>()
   ).results;
   const untracked = all.filter((r) => !r.tracking_number);
@@ -218,40 +231,40 @@ export async function findByOrderNumber(db: D1Database, orderNumber: string, shi
  * An outbound entry with no tracking number yet (a Pirate Ship receipt) whose recipient
  * matches by first name: the tracking email that follows supplies its number.
  */
-export async function findLabelAwaitingNumber(db: D1Database, recipient: string, direction: "inbound" | "outbound" = "outbound"): Promise<Shipment | null> {
+export async function findLabelAwaitingNumber(db: D1Database, uid: Uid, recipient: string, direction: "inbound" | "outbound" = "outbound"): Promise<Shipment | null> {
   const first = recipient.trim().split(/\s+/)[0];
   if (!first) return null;
   const since = new Date(Date.now() - 14 * 86400_000).toISOString();
   return db
     .prepare(
       `SELECT * FROM shipments
-       WHERE direction = ? AND tracking_number IS NULL AND archived_at IS NULL
+       WHERE user_id = ? AND direction = ? AND tracking_number IS NULL AND archived_at IS NULL
          AND created_at >= ? AND (merchant = ? OR merchant LIKE ?)
        ORDER BY created_at DESC LIMIT 1`,
     )
-    .bind(direction, since, first, `${first} %`)
+    .bind(uid, direction, since, first, `${first} %`)
     .first<Shipment>();
 }
 
-export async function attachTrackingNumber(db: D1Database, id: string, carrier: string | null, trackingNumber: string) {
+export async function attachTrackingNumber(db: D1Database, uid: Uid, id: string, carrier: string | null, trackingNumber: string) {
   await db
     .prepare(
-      "UPDATE shipments SET tracking_number = ?, carrier = COALESCE(?, carrier), needs_review = 0, next_poll_at = CASE WHEN COALESCE(?, carrier) IS NULL THEN NULL ELSE ? END, updated_at = ? WHERE id = ?",
+      "UPDATE shipments SET tracking_number = ?, carrier = COALESCE(?, carrier), needs_review = 0, next_poll_at = CASE WHEN COALESCE(?, carrier) IS NULL THEN NULL ELSE ? END, updated_at = ? WHERE id = ? AND user_id = ?",
     )
-    .bind(trackingNumber, carrier, carrier, now(), now(), id)
+    .bind(trackingNumber, carrier, carrier, now(), now(), id, uid)
     .run();
-  return getShipment(db, id);
+  return getShipment(db, uid, id);
 }
 
 /**
  * The carrier's API can't track this package, so the apps read the carrier's website instead
  * (see webQueue). The poller leaves it alone from then on.
  */
-export async function handToApps(db: D1Database, id: string) {
+export async function handToApps(db: D1Database, s: Shipment) {
   const ts = now();
   await db
-    .prepare("UPDATE shipments SET aggregator = 'web', next_poll_at = NULL, last_poll_error = NULL, updated_at = ? WHERE id = ?")
-    .bind(ts, id)
+    .prepare("UPDATE shipments SET aggregator = 'web', next_poll_at = NULL, last_poll_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?")
+    .bind(ts, s.id, s.user_id)
     .run();
 }
 
@@ -259,14 +272,15 @@ export async function handToApps(db: D1Database, id: string) {
  * Packages the apps should look up on the carrier's website now, least recently checked first:
  * the ones handed to them, and 17TRACK ones that 17TRACK isn't keeping current.
  */
-export async function webQueue(db: D1Database, now_ = Date.now(), tz = "America/New_York") {
+export async function webQueue(db: D1Database, uid: Uid, now_ = Date.now(), tz = "America/New_York") {
   const { results } = await db
     .prepare(
       `SELECT id, title, carrier, tracking_number, status, eta_date, created_at, client_checked_at, client_error, aggregator, last_event_at
          FROM shipments
-        WHERE archived_at IS NULL AND aggregator IN ('web', '17track') AND status != 'delivered' AND tracking_number IS NOT NULL
+        WHERE user_id = ? AND archived_at IS NULL AND aggregator IN ('web', '17track') AND status != 'delivered' AND tracking_number IS NOT NULL
         ORDER BY client_checked_at IS NOT NULL, client_checked_at`,
     )
+    .bind(uid)
     .all<{ id: string; title: string; carrier: CarrierId; tracking_number: string; status: ShipmentStatus; eta_date: string | null; created_at: string; client_checked_at: string | null; client_error: string | null; aggregator: string; last_event_at: string | null }>();
   return results
     .filter((r) => r.aggregator === "web" || needsPageRead({ ...r, last_event_ms: r.last_event_at ? eventMs(r.last_event_at, tz) : null }, now_))
@@ -280,16 +294,16 @@ export async function webQueue(db: D1Database, now_ = Date.now(), tz = "America/
  * device asking in that time isn't given them. One conditional update, so two devices asking at
  * the same moment can't both win the same package.
  */
-export async function claimWebItems(db: D1Database, ids: string[], ms: number, now_ = Date.now()): Promise<Set<string>> {
+export async function claimWebItems(db: D1Database, uid: Uid, ids: string[], ms: number, now_ = Date.now()): Promise<Set<string>> {
   if (!ids.length) return new Set();
   const nowIso = new Date(now_).toISOString();
   const { results } = await db
     .prepare(
       `UPDATE shipments SET client_claim_until = ?
-        WHERE id IN (${ids.map(() => "?").join(",")}) AND (client_claim_until IS NULL OR client_claim_until <= ?)
+        WHERE user_id = ? AND id IN (${ids.map(() => "?").join(",")}) AND (client_claim_until IS NULL OR client_claim_until <= ?)
         RETURNING id`,
     )
-    .bind(new Date(now_ + ms).toISOString(), ...ids, nowIso)
+    .bind(new Date(now_ + ms).toISOString(), uid, ...ids, nowIso)
     .all<{ id: string }>();
   return new Set(results.map((r) => r.id));
 }
@@ -299,17 +313,22 @@ export async function applyWebRead(db: D1Database, s: Shipment, r: TrackingResul
   // A 17TRACK package stays on the server's schedule; the page read only fills in.
   const changed = await applyTracking(db, s, r, s.aggregator === "web" ? null : s.next_poll_at);
   const ts = now();
-  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = NULL WHERE id = ?").bind(ts, s.id).run();
+  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = NULL WHERE id = ? AND user_id = ?").bind(ts, s.id, s.user_id).run();
   return changed;
 }
 
-export async function recordWebError(db: D1Database, id: string, error: string) {
+export async function recordWebError(db: D1Database, s: Shipment, error: string) {
   const ts = now();
-  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ?").bind(ts, error, ts, id).run();
+  await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(ts, error, ts, s.id, s.user_id).run();
 }
 
-export async function setAggregator(db: D1Database, id: string, aggregator: string | null) {
-  await db.prepare("UPDATE shipments SET aggregator = ?, updated_at = ? WHERE id = ?").bind(aggregator, now(), id).run();
+export async function setAggregator(db: D1Database, s: Shipment, aggregator: string | null) {
+  await db.prepare("UPDATE shipments SET aggregator = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(aggregator, now(), s.id, s.user_id).run();
+}
+
+/** Stops scheduled lookups for a package. */
+export async function stopPolling(db: D1Database, s: Shipment) {
+  await db.prepare("UPDATE shipments SET next_poll_at = NULL WHERE id = ? AND user_id = ?").bind(s.id, s.user_id).run();
 }
 
 export async function getEvents(db: D1Database, shipmentId: string, tz = "America/New_York"): Promise<EventRow[]> {
@@ -365,17 +384,18 @@ export interface NewShipment {
   carrierUrl?: string | null;
 }
 
-export async function createShipment(db: D1Database, s: NewShipment): Promise<Shipment> {
+export async function createShipment(db: D1Database, uid: Uid, s: NewShipment): Promise<Shipment> {
   const id = crypto.randomUUID();
   const ts = now();
   await db
     .prepare(
-      `INSERT INTO shipments (id, title, carrier, carrier_name, tracking_number, direction, category, merchant, counterparty,
+      `INSERT INTO shipments (user_id, id, title, carrier, carrier_name, tracking_number, direction, category, merchant, counterparty,
          order_number, status, status_text, eta_date, eta_source, needs_review, created_via, source_email_id,
          carrier_url, next_poll_at, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
+      uid,
       id,
       s.title,
       s.carrier ?? null,
@@ -399,7 +419,7 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
       ts,
     )
     .run();
-  return (await getShipment(db, id))!;
+  return (await getShipment(db, uid, id))!;
 }
 
 /**
@@ -407,7 +427,7 @@ export async function createShipment(db: D1Database, s: NewShipment): Promise<Sh
  * scheduled for polling; they're looked up once, when first opened. Rows whose
  * uuid or carrier+number is already here are skipped.
  */
-export async function insertImported(db: D1Database, rows: ImportRow[]): Promise<{ inserted: number; polling: number }> {
+export async function insertImported(db: D1Database, uid: Uid, rows: ImportRow[]): Promise<{ inserted: number; polling: number }> {
   const ts = now();
   let inserted = 0;
   let polling = 0;
@@ -422,12 +442,13 @@ export async function insertImported(db: D1Database, rows: ImportRow[]): Promise
       chunk.map((r, j) => {
         return db
           .prepare(
-            `INSERT OR IGNORE INTO shipments (id, title, carrier, tracking_number, order_number, merchant, direction,
+            `INSERT OR IGNORE INTO shipments (user_id, id, title, carrier, tracking_number, order_number, merchant, direction,
                status, status_text, last_location, eta_date, eta_source, delivered_at, carrier_url, created_via,
                import_ref, next_poll_at, archived_at, created_at, updated_at)
-             VALUES (?,?,?,?,?,?, 'inbound', ?,?,?,?,?,?,?, 'import', ?,?,?,?,?)`,
+             VALUES (?,?,?,?,?,?,?, 'inbound', ?,?,?,?,?,?,?, 'import', ?,?,?,?,?)`,
           )
           .bind(
+            uid,
             crypto.randomUUID(),
             r.title,
             r.carrier,
@@ -483,23 +504,25 @@ export type EditableField = (typeof EDITABLE)[number];
 
 export async function updateShipment(
   db: D1Database,
+  uid: Uid,
   id: string,
   patch: Partial<Record<EditableField, string | number | null>>,
 ): Promise<Shipment | null> {
   const keys = Object.keys(patch).filter((k): k is EditableField => (EDITABLE as readonly string[]).includes(k));
   if (keys.length) {
     await db
-      .prepare(`UPDATE shipments SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
-      .bind(...keys.map((k) => patch[k] ?? null), now(), id)
+      .prepare(`UPDATE shipments SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ? AND user_id = ?`)
+      .bind(...keys.map((k) => patch[k] ?? null), now(), id, uid)
       .run();
   }
-  return getShipment(db, id);
+  return getShipment(db, uid, id);
 }
 
-export async function deleteShipment(db: D1Database, id: string): Promise<void> {
+export async function deleteShipment(db: D1Database, uid: Uid, id: string): Promise<void> {
   await db.batch([
-    db.prepare("DELETE FROM events WHERE shipment_id = ?").bind(id),
-    db.prepare("DELETE FROM shipments WHERE id = ?").bind(id),
+    db.prepare("DELETE FROM events WHERE shipment_id = (SELECT id FROM shipments WHERE id = ? AND user_id = ?)").bind(id, uid),
+    db.prepare("DELETE FROM notify_state WHERE user_id = ? AND key = ?").bind(uid, id),
+    db.prepare("DELETE FROM shipments WHERE id = ? AND user_id = ?").bind(id, uid),
   ]);
 }
 
@@ -516,8 +539,8 @@ export async function applyTracking(
   const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => eventMs(e.timestamp, TZ)));
   if (s.last_event_at && Number.isFinite(newest) && newest < eventMs(s.last_event_at, TZ)) {
     await db
-      .prepare("UPDATE shipments SET last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ? WHERE id = ?")
-      .bind(ts, nextPollAt, ts, s.id)
+      .prepare("UPDATE shipments SET last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+      .bind(ts, nextPollAt, ts, s.id, s.user_id)
       .run();
     return false;
   }
@@ -538,7 +561,7 @@ export async function applyTracking(
            eta_source = CASE WHEN ? IS NOT NULL THEN 'carrier' ELSE eta_source END,
            delivered_at = ?, last_location = ?, last_event_at = ?, carrier_url = ?,
            last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
       )
       .bind(
         status,
@@ -555,6 +578,7 @@ export async function applyTracking(
         nextPollAt,
         ts,
         s.id,
+        s.user_id,
       ),
     // A lookup returns the whole scan history, so it replaces the scans saved last time
     // (fixes old copies and re-read statuses). Scans taken from emails stay.
@@ -576,11 +600,11 @@ export async function applyTracking(
   return changed;
 }
 
-export async function recordPollError(db: D1Database, id: string, error: string, nextPollAt: string | null) {
+export async function recordPollError(db: D1Database, s: Shipment, error: string, nextPollAt: string | null) {
   const ts = now();
   await db
-    .prepare("UPDATE shipments SET last_poll_error = ?, last_polled_at = ?, next_poll_at = ?, updated_at = ? WHERE id = ?")
-    .bind(error.slice(0, 500), ts, nextPollAt, ts, id)
+    .prepare("UPDATE shipments SET last_poll_error = ?, last_polled_at = ?, next_poll_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+    .bind(error.slice(0, 500), ts, nextPollAt, ts, s.id, s.user_id)
     .run();
 }
 
@@ -591,7 +615,7 @@ export async function autoArchiveDelivered(db: D1Database, days: number): Promis
   const res = await db
     .prepare(
       `UPDATE shipments SET archived_at = ?, next_poll_at = NULL, updated_at = ?
-       WHERE archived_at IS NULL AND status = 'delivered'
+       WHERE /* all users */ archived_at IS NULL AND status = 'delivered'
          AND COALESCE(delivered_at, last_event_at, updated_at) < ?`,
     )
     .bind(ts, ts, cutoff)
@@ -602,7 +626,7 @@ export async function autoArchiveDelivered(db: D1Database, days: number): Promis
 export async function dueShipments(db: D1Database, limit = 25): Promise<Shipment[]> {
   const { results } = await db
     .prepare(
-      `SELECT * FROM shipments WHERE archived_at IS NULL AND next_poll_at IS NOT NULL AND next_poll_at <= ?
+      `SELECT * FROM shipments WHERE /* all users */ archived_at IS NULL AND next_poll_at IS NOT NULL AND next_poll_at <= ?
        ORDER BY next_poll_at LIMIT ?`,
     )
     .bind(now(), limit)
@@ -632,7 +656,7 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: Pars
            source_email_id = COALESCE(source_email_id, ?),
            carrier_url = CASE WHEN ? IS NOT NULL AND (carrier_url IS NULL OR carrier_url LIKE '%amazon.com%') THEN ? ELSE carrier_url END,
            updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
       )
       .bind(
         p.status ?? null,
@@ -651,6 +675,7 @@ export async function applyEmailUpdate(db: D1Database, s: Shipment, parsed: Pars
         p.trackUrl ?? null,
         ts,
         s.id,
+        s.user_id,
       ),
   ];
   // A history line only when the email says something: its own words, or a status that's news.
@@ -680,17 +705,18 @@ export interface EmailLog {
 }
 
 /** Already read this email (same Message-ID)? */
-export async function emailSeen(db: D1Database, messageId: string): Promise<boolean> {
-  return !!(await db.prepare("SELECT 1 FROM emails WHERE message_id = ? LIMIT 1").bind(messageId).first());
+export async function emailSeen(db: D1Database, uid: Uid, messageId: string): Promise<boolean> {
+  return !!(await db.prepare("SELECT 1 FROM emails WHERE user_id = ? AND message_id = ? LIMIT 1").bind(uid, messageId).first());
 }
 
-export async function logEmail(db: D1Database, e: EmailLog) {
+export async function logEmail(db: D1Database, uid: Uid, e: EmailLog) {
   await db
     .prepare(
-      `INSERT INTO emails (id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome, message_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO emails (user_id, id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome, message_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
+      uid,
       e.id,
       now(),
       e.envelopeFrom,
@@ -706,24 +732,25 @@ export async function logEmail(db: D1Database, e: EmailLog) {
 }
 
 /** Active packages whose last carrier lookup or app read failed: the Debug screen's error list. */
-export async function packagesWithErrors(db: D1Database) {
+export async function packagesWithErrors(db: D1Database, uid: Uid) {
   const { results } = await db
     .prepare(
       `SELECT id, title, carrier, tracking_number, last_poll_error, last_polled_at, client_error, client_checked_at
          FROM shipments
-        WHERE archived_at IS NULL AND (last_poll_error IS NOT NULL OR client_error IS NOT NULL)
+        WHERE user_id = ? AND archived_at IS NULL AND (last_poll_error IS NOT NULL OR client_error IS NOT NULL)
         ORDER BY julianday(COALESCE(last_polled_at, client_checked_at)) DESC`,
     )
+    .bind(uid)
     .all();
   return results;
 }
 
-export async function recentEmails(db: D1Database, limit = 50) {
+export async function recentEmails(db: D1Database, uid: Uid, limit = 50) {
   const { results } = await db
     .prepare(
-      "SELECT id, received_at, envelope_from, from_header, subject, parse_kind, parse_result, outcome FROM emails ORDER BY received_at DESC LIMIT ?",
+      "SELECT id, received_at, envelope_from, from_header, subject, parse_kind, parse_result, outcome FROM emails WHERE user_id = ? ORDER BY received_at DESC LIMIT ?",
     )
-    .bind(limit)
+    .bind(uid, limit)
     .all();
   return results;
 }
@@ -736,15 +763,16 @@ export async function recentEmails(db: D1Database, limit = 50) {
  * `url` is the shipment's own tracking page when an email supplied one, else the order page
  * (which lists every shipment's "Track package" button).
  */
-export async function amazonQueue(db: D1Database) {
+export async function amazonQueue(db: D1Database, uid: Uid) {
   const { results } = await db
     .prepare(
       `SELECT id, title, order_number, carrier_url, status, eta_date, client_checked_at, client_error
          FROM shipments
-        WHERE archived_at IS NULL AND status != 'delivered' AND tracking_number IS NULL
+        WHERE user_id = ? AND archived_at IS NULL AND status != 'delivered' AND tracking_number IS NULL
           AND (merchant LIKE 'Amazon%' OR carrier_url LIKE '%amazon.com%')
         ORDER BY client_checked_at IS NOT NULL, client_checked_at`,
     )
+    .bind(uid)
     .all<{ id: string; title: string; order_number: string | null; carrier_url: string | null; status: string; eta_date: string | null; client_checked_at: string | null; client_error: string | null }>();
   return results
     .map((r) => ({
@@ -766,13 +794,13 @@ export async function amazonQueue(db: D1Database) {
 export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUpdate): Promise<{ attached?: string; skipped?: string; merged?: string }> {
   const ts = now();
   if (u.error) {
-    await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ?").bind(ts, u.error, ts, s.id).run();
+    await db.prepare("UPDATE shipments SET client_checked_at = ?, client_error = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(ts, u.error, ts, s.id, s.user_id).run();
     return {};
   }
   const note: { attached?: string; skipped?: string; merged?: string } = {};
   let carrier: string | null = null, number: string | null = null;
   if (u.trackingNumber && !s.tracking_number) {
-    const other = await findByTracking(db, u.trackingNumber);
+    const other = await findByTracking(db, s.user_id, u.trackingNumber);
     if (other && other.id !== s.id) {
       if (!canMerge(s, other)) {
         note.skipped = `${u.trackingNumber} is already tracked as "${other.title}"`;
@@ -809,7 +837,7 @@ export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUp
            needs_review = CASE WHEN ? IS NOT NULL THEN 0 ELSE needs_review END,
            items = COALESCE(?, items),
            client_checked_at = ?, client_error = NULL, updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
       )
       .bind(
         u.status ?? null,
@@ -829,7 +857,7 @@ export async function applyClientUpdate(db: D1Database, s: Shipment, u: ClientUp
         takeTitle,
         u.items?.length ? JSON.stringify(u.items) : null,
         ts, ts,
-        s.id,
+        s.id, s.user_id,
       ),
     ...u.events.map((e) =>
       db
@@ -864,6 +892,8 @@ export function canMerge(s: Pick<Shipment, "carrier_url" | "tracking_number">, o
  * the store, order number and items, and its history lines. A name you typed on either one wins.
  */
 export async function mergeInto(db: D1Database, keep: Shipment, dup: Shipment): Promise<void> {
+  if (keep.user_id !== dup.user_id) throw new Error("mergeInto: two people's packages");
+  const uid = keep.user_id;
   const title = keep.title_locked ? keep.title : dup.title;
   const ts = now();
   await db.batch([
@@ -882,7 +912,7 @@ export async function mergeInto(db: D1Database, keep: Shipment, dup: Shipment): 
            needs_review = 0,
            created_at = MIN(created_at, ?),
            updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
       )
       .bind(
         title, keep.title_locked || dup.title_locked ? 1 : 0,
@@ -890,47 +920,62 @@ export async function mergeInto(db: D1Database, keep: Shipment, dup: Shipment): 
         dup.eta_date, dup.eta_source,
         // The store's email names the item and the order; the carrier's only the number.
         dup.source_email_id,
-        dup.created_at, ts, keep.id,
+        dup.created_at, ts, keep.id, uid,
       ),
     db.prepare("UPDATE OR IGNORE events SET shipment_id = ? WHERE shipment_id = ?").bind(keep.id, dup.id),
-    db.prepare("UPDATE shipments SET linked_shipment_id = ? WHERE linked_shipment_id = ?").bind(keep.id, dup.id),
+    db.prepare("UPDATE shipments SET linked_shipment_id = ? WHERE user_id = ? AND linked_shipment_id = ?").bind(keep.id, uid, dup.id),
     db.prepare("DELETE FROM events WHERE shipment_id = ?").bind(dup.id),
-    db.prepare("DELETE FROM notify_state WHERE key = ?").bind(dup.id),
-    db.prepare("DELETE FROM shipments WHERE id = ?").bind(dup.id),
+    db.prepare("DELETE FROM notify_state WHERE user_id = ? AND key = ?").bind(uid, dup.id),
+    db.prepare("DELETE FROM shipments WHERE id = ? AND user_id = ?").bind(dup.id, uid),
   ]);
 }
 
-export async function setClientState(db: D1Database, key: string, value: string, detail: string | null) {
+export async function setClientState(db: D1Database, uid: Uid, key: string, value: string, detail: string | null) {
   await db
     .prepare(
-      `INSERT INTO client_state (key, value, detail, updated_at) VALUES (?,?,?,?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
+      `INSERT INTO client_state (user_id, key, value, detail, updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, detail = excluded.detail, updated_at = excluded.updated_at`,
     )
-    .bind(key, value, detail, now())
+    .bind(uid, key, value, detail, now())
     .run();
 }
 
 /** A tracking service is working again: only writes when it had been flagged. */
-export async function clearServiceProblem(db: D1Database, key: string) {
-  await db.prepare("UPDATE client_state SET value = 'ok', detail = NULL, updated_at = ? WHERE key = ? AND value != 'ok'").bind(now(), key).run();
+export async function clearServiceProblem(db: D1Database, uid: Uid, key: string) {
+  await db.prepare("UPDATE client_state SET value = 'ok', detail = NULL, updated_at = ? WHERE user_id = ? AND key = ? AND value != 'ok'").bind(now(), uid, key).run();
 }
 
-export async function getClientState(db: D1Database, key: string) {
-  return db.prepare("SELECT value, detail, updated_at FROM client_state WHERE key = ?").bind(key).first<{ value: string; detail: string | null; updated_at: string }>();
+export async function getClientState(db: D1Database, uid: Uid, key: string) {
+  return db.prepare("SELECT value, detail, updated_at FROM client_state WHERE user_id = ? AND key = ?").bind(uid, key).first<{ value: string; detail: string | null; updated_at: string }>();
+}
+
+/** Tracking services that have stopped working for this person (keys refused, 17TRACK out of credits, apps not reading). */
+export async function serviceProblems(db: D1Database, uid: Uid) {
+  const { results } = await db
+    .prepare("SELECT key, value, detail FROM client_state WHERE user_id = ? AND value != 'ok' AND (key LIKE 'key:%' OR key IN ('17track', 'apps'))")
+    .bind(uid)
+    .all<{ key: string; value: string; detail: string | null }>();
+  return results;
+}
+
+/** When the Gmail script last sent this person an email. */
+export async function lastEmailFrom(db: D1Database, uid: Uid, envelopeFrom: string): Promise<string | null> {
+  const row = await db.prepare("SELECT MAX(received_at) AS at FROM emails WHERE user_id = ? AND envelope_from = ?").bind(uid, envelopeFrom).first<{ at: string | null }>();
+  return row?.at ?? null;
 }
 
 /** Notes what a Claude call cost. */
-export async function recordAiUsage(db: D1Database, purpose: string, u: ClaudeUsage): Promise<void> {
+export async function recordAiUsage(db: D1Database, uid: Uid, purpose: string, u: ClaudeUsage): Promise<void> {
   await db
     .prepare(
-      "INSERT INTO ai_usage (model, purpose, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO ai_usage (user_id, model, purpose, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(u.model, purpose, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.costUsd)
+    .bind(uid, u.model, purpose, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.costUsd)
     .run();
 }
 
 /** Claude spend for the Debug screen: today, the last 7 days, this month and all time (UTC days), with call counts. */
-export async function aiSpend(db: D1Database, now = new Date()) {
+export async function aiSpend(db: D1Database, uid: Uid, now = new Date()) {
   const day = now.toISOString().slice(0, 10);
   const week = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
   const month = day.slice(0, 7) + "-01";
@@ -948,8 +993,19 @@ export async function aiSpend(db: D1Database, now = new Date()) {
          COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens), 0) AS input_tokens,
          COALESCE(SUM(output_tokens), 0) AS output_tokens,
          MIN(at) AS since
-       FROM ai_usage`,
+       FROM ai_usage WHERE user_id = ?4`,
     )
-    .bind(day, week, month)
+    .bind(day, week, month, uid)
     .first();
+}
+
+/** Everyone on the server who isn't disabled, owner first. */
+export async function activeUsers(db: D1Database): Promise<Uid[]> {
+  const { results } = await db.prepare("SELECT id FROM users WHERE disabled_at IS NULL ORDER BY id").all<{ id: number }>();
+  return results.map((r) => asUid(r.id));
+}
+
+/** Whether this person can use the server: they exist and aren't disabled. */
+export async function isActiveUser(db: D1Database, uid: Uid): Promise<boolean> {
+  return !!(await db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL").bind(uid).first());
 }
