@@ -21,7 +21,8 @@ struct TodayView: View {
                 .padding(.top, -6)
             Spacer(minLength: 4)
             if today.isEmpty, let n = d.later.first, let k = d.offset(n) {
-                Text("Next: \(n.title), \(d.longDay(k).lowercased() == "tomorrow" ? "tomorrow" : d.shortDay(k))")
+                // Day first: a long name gets cut off, never the day.
+                Text("Next: \(k == 1 ? "Tomorrow" : d.shortDay(k)) · \(n.title)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
