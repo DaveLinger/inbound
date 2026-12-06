@@ -60,6 +60,11 @@ async function viaSeventeen(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = err instanceof SeventeenTrackError ? err.code : undefined;
+    // Registered, but the carrier has nothing yet (a label not scanned, or 17TRACK still fetching).
+    if (/no tracking information/i.test(msg)) {
+      await recordPollError(db, s.id, `17TRACK: no data yet (${why})`, at(HOUR));
+      return { ...base, ok: false, error: "17TRACK: no data yet" };
+    }
     const stuck = code === QUOTA_EXHAUSTED || code === DAILY_LIMIT || code === CARRIER_NOT_REGISTRABLE;
     // Worth telling you about once: the apps are now doing 17TRACK's job.
     if (code === QUOTA_EXHAUSTED) await setClientState(db, "17track", "out_of_credits", null);
