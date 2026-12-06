@@ -95,7 +95,8 @@ final class AmazonChecker {
                     note(item.title, "Couldn't read the page", ok: false, url: page.finalURL)
                     continue
                 }
-                if read.items.isEmpty { read.items = orderItems }
+                // The order page marks its own items; the tracking page doesn't, and carries ads.
+                if !orderItems.isEmpty { read.items = orderItems }
                 let update = AmazonParse.update(from: read)
                 if update.isEmpty {
                     try? await model.amazonUpdate(item.id, .failure("unreadable"))
