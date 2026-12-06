@@ -3,12 +3,14 @@
 import type { ShipmentStatus } from "../carriers/types.ts";
 
 /** "service": tracking itself needs attention (a key turned down, out of credits, the apps gone quiet). Not a choice in the apps. */
-export type NotifyKind = "shipped" | "outForDelivery" | "delivered" | "problem" | "dateChanged" | "newPackage" | "amazon" | "service";
-export const NOTIFY_KINDS: NotifyKind[] = ["shipped", "outForDelivery", "delivered", "problem", "dateChanged", "newPackage", "amazon"];
+export type NotifyKind = "shipped" | "outForDelivery" | "pickup" | "delivered" | "problem" | "dateChanged" | "newPackage" | "amazon" | "service";
+export const NOTIFY_KINDS: NotifyKind[] = ["shipped", "outForDelivery", "pickup", "delivered", "problem", "dateChanged", "newPackage", "amazon"];
 
 /** The app's choices, as it sends them. */
 export interface DevicePrefs {
   events: NotifyKind[];
+  /** The choices the app offers. Older builds don't send it (or don't know "pickup"): pickup follows delivered. */
+  known: NotifyKind[] | null;
   outgoing: boolean;
   combine: boolean;
   /** Minutes after midnight in `timeZone`; null when quiet hours are off. */
@@ -26,8 +28,6 @@ export interface NotifyEvent {
   etaWindow?: string | null;
   prevEta?: string | null;
   merchant?: string | null;
-  /** A delivered event that's really "waiting at a pickup point". */
-  pickup?: boolean;
   /** For amazon: signed_out or challenge. */
   detail?: string;
 }
@@ -80,8 +80,10 @@ export function detect(s: ShipmentLike, prev: Seen | undefined): NotifyEvent | n
   if (!prev) return s.created_via === "email" ? { kind: "newPackage", ...base } : null;
   if (s.status !== prev.status) {
     if (s.status === "out_for_delivery") return { kind: "outForDelivery", ...base };
-    if (s.status === "delivered") return { kind: "delivered", ...base, ...(s.status_text === "Ready for pickup" ? { pickup: true } : {}) };
-    if (s.status === "ready_for_pickup") return prev.status === "delivered" ? null : { kind: "delivered", ...base, pickup: true };
+    // Waiting at a pickup point, whether the setting counts that as delivered or not.
+    const atPickup = s.status === "ready_for_pickup" || (s.status === "delivered" && s.status_text === "Ready for pickup");
+    if (atPickup) return prev.status === "delivered" || prev.status === "ready_for_pickup" ? null : { kind: "pickup", ...base };
+    if (s.status === "delivered") return { kind: "delivered", ...base };
     if (s.status === "exception") return { kind: "problem", ...base };
     if (s.status === "in_transit" && (prev.status === "label_created" || prev.status === "unknown")) return { kind: "shipped", ...base };
   }
@@ -102,7 +104,8 @@ export function detectAmazon(value: string, prev: string | null | undefined): No
  */
 export function wants(p: DevicePrefs, e: NotifyEvent): boolean {
   if (e.kind === "service") return p.events.length > 0;
-  return p.events.includes(e.kind) && (!e.outbound || p.outgoing);
+  const kind = e.kind === "pickup" && !p.known?.includes("pickup") ? "delivered" : e.kind;
+  return p.events.includes(kind) && (!e.outbound || p.outgoing);
 }
 
 const CARRIER_NAMES: Record<string, string> = { ups: "UPS", fedex: "FedEx", usps: "USPS" };
@@ -208,8 +211,10 @@ function line(e: NotifyEvent, tz: string, now: Date): string {
       return e.eta ? `Shipped · arriving ${dayName(e.eta, tz, now)}` : "Shipped";
     case "outForDelivery":
       return e.etaWindow ? `Out for delivery · ${windowText(e.etaWindow)}` : "Out for delivery";
+    case "pickup":
+      return "Ready for pickup";
     case "delivered":
-      return e.pickup ? "Ready for pickup" : "Delivered";
+      return "Delivered";
     case "problem":
       return e.statusText || "Delivery problem";
     case "dateChanged":
@@ -228,6 +233,7 @@ function line(e: NotifyEvent, tz: string, now: Date): string {
 const GROUP_TITLE: Record<NotifyKind, (n: number) => string> = {
   shipped: (n) => `${n} packages shipped`,
   outForDelivery: (n) => `${n} packages out for delivery`,
+  pickup: (n) => `${n} packages ready for pickup`,
   delivered: (n) => `${n} packages delivered`,
   problem: (n) => `${n} delivery problems`,
   dateChanged: (n) => `${n} delivery dates changed`,
@@ -239,6 +245,7 @@ const GROUP_TITLE: Record<NotifyKind, (n: number) => string> = {
 const SHORT: Record<NotifyKind, string> = {
   shipped: "Shipped",
   outForDelivery: "Out for delivery",
+  pickup: "Ready for pickup",
   delivered: "Delivered",
   problem: "Problem",
   dateChanged: "New date",
@@ -254,8 +261,8 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
     threadId: e.shipmentId ?? e.kind,
     // A newer notification about the same package replaces the older one.
     collapseId: e.shipmentId ? `s-${e.shipmentId}`.slice(0, 64) : e.kind === "service" ? `svc-${e.title}`.slice(0, 64) : e.kind,
-    // Waiting at a pickup point: Open, not Archive (you still have to go get it).
-    category: e.shipmentId ? (e.kind === "delivered" && !e.pickup ? "delivered" : "package") : undefined,
+    // Waiting at a pickup point gets Open, not Archive: someone still has to go get it.
+    category: e.shipmentId ? (e.kind === "delivered" ? "delivered" : "package") : undefined,
     data: e.shipmentId ? { shipmentId: e.shipmentId } : undefined,
   };
 }
@@ -290,13 +297,15 @@ export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date())
 export function parsePrefs(raw: unknown): DevicePrefs | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const events = Array.isArray(r.events) ? r.events.filter((e): e is NotifyKind => NOTIFY_KINDS.includes(e as NotifyKind)) : [];
+  const kinds = (v: unknown) => (Array.isArray(v) ? v.filter((e): e is NotifyKind => NOTIFY_KINDS.includes(e as NotifyKind)) : []);
+  const events = kinds(r.events);
   const q = r.quiet as Record<string, unknown> | null | undefined;
   const mins = (v: unknown) => (typeof v === "number" && v >= 0 && v < 1440 ? Math.floor(v) : null);
   const start = q ? mins(q.start) : null;
   const end = q ? mins(q.end) : null;
   return {
     events,
+    known: Array.isArray(r.known) ? kinds(r.known) : null,
     outgoing: r.outgoing === true,
     combine: r.combine !== false,
     quiet: start !== null && end !== null ? { start, end } : null,

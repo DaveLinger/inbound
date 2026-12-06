@@ -4,7 +4,7 @@ import UserNotifications
 /// What the server may notify this device about. Each device keeps its own choices; once push is
 /// switched on they're sent to the server along with the device token.
 enum NotifyEvent: String, CaseIterable, Identifiable {
-    case newPackage, shipped, outForDelivery, delivered, problem, dateChanged, amazon
+    case newPackage, shipped, outForDelivery, pickup, delivered, problem, dateChanged, amazon
 
     var id: String { rawValue }
     var key: String { "notify.\(rawValue)" }
@@ -13,6 +13,7 @@ enum NotifyEvent: String, CaseIterable, Identifiable {
         switch self {
         case .shipped: "Shipped"
         case .outForDelivery: "Out for delivery"
+        case .pickup: "Ready for pickup"
         case .delivered: "Delivered"
         case .problem: "Delivery problems"
         case .dateChanged: "Delivery date changes"
@@ -25,6 +26,7 @@ enum NotifyEvent: String, CaseIterable, Identifiable {
         switch self {
         case .shipped: "shippingbox"
         case .outForDelivery: "truck.box"
+        case .pickup: "mappin.and.ellipse"
         case .delivered: "checkmark.circle"
         case .problem: "exclamationmark.triangle"
         case .dateChanged: "calendar"

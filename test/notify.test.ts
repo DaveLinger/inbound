@@ -18,6 +18,7 @@ const ship = (o: Partial<ShipmentLike> = {}): ShipmentLike => ({
 
 const prefs = (o: Partial<DevicePrefs> = {}): DevicePrefs => ({
   events: ["shipped", "outForDelivery", "delivered", "problem", "dateChanged", "amazon"],
+  known: null,
   outgoing: false,
   combine: true,
   quiet: null,

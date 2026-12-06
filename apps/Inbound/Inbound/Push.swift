@@ -169,6 +169,7 @@ final class Push {
         let end = defaults.object(forKey: "notify.quietEnd") as? Int ?? 7 * 60
         return Prefs(
             events: NotifyEvent.allCases.filter { defaults.object(forKey: $0.key) as? Bool ?? $0.defaultOn }.map(\.rawValue),
+            known: NotifyEvent.allCases.map(\.rawValue),
             outgoing: defaults.bool(forKey: "notify.outgoing"),
             combine: defaults.object(forKey: "notify.combine") as? Bool ?? true,
             quiet: quietOn ? Prefs.Quiet(start: start, end: end) : nil,
@@ -179,6 +180,8 @@ final class Push {
     struct Prefs: Codable, Equatable {
         struct Quiet: Codable, Equatable { var start: Int; var end: Int }
         var events: [String]
+        /// Every choice this build offers, so the server can tell "turned off" from "not offered yet".
+        var known: [String]?
         var outgoing: Bool
         var combine: Bool
         var quiet: Quiet?

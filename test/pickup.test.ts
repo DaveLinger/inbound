@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyPickup, isCollected, isWaiting, pickupIsDelivered } from "../src/carriers/pickup.ts";
 import { mapTrackInfo } from "../src/carriers/seventeentrack.ts";
-import { compose, detect } from "../src/worker/notify-core.ts";
+import { compose, detect, parsePrefs, wants } from "../src/worker/notify-core.ts";
 import type { TrackingEvent, TrackingResult } from "../src/carriers/types.ts";
 
 const ev = (timestamp: string, description: string, status: TrackingEvent["status"] = "in_transit", location?: string): TrackingEvent => ({ timestamp, description, status, location });
@@ -84,14 +84,20 @@ const ship = (status: string, status_text: string | null = null) => ({
   id: "p1", title: "Gift", status: status as never, eta_date: null, eta_window: null, status_text, direction: "inbound", merchant: null, created_via: "email", archived_at: null,
 });
 
-test("notifications: ready for pickup says so, with Open instead of Archive", () => {
-  const off = detect(ship("ready_for_pickup", "Ready for pickup"), { status: "in_transit", eta_date: null });
-  assert.equal(off?.kind, "delivered");
-  assert.equal(off?.pickup, true);
-  const on = detect(ship("delivered", "Ready for pickup"), { status: "in_transit", eta_date: null });
-  assert.equal(on?.pickup, true);
-  const prefs = { events: ["delivered" as const], outgoing: true, combine: false, quiet: null, timeZone: "America/New_York" };
-  const [m] = compose([on!], prefs, new Date("2026-12-05T15:00:00Z"));
+test("notifications: its own Ready for pickup choice, with Open instead of Archive", () => {
+  const was = { status: "in_transit", eta_date: null };
+  const off = detect(ship("ready_for_pickup", "Ready for pickup"), was);
+  const on = detect(ship("delivered", "Ready for pickup"), was);
+  assert.equal(off?.kind, "pickup");
+  assert.equal(on?.kind, "pickup");
+  // Picked up later: no second notification under the setting that already called it delivered.
+  assert.equal(detect(ship("delivered", "Picked up"), { status: "delivered", eta_date: null }), null);
+  const base = { outgoing: true, combine: false, quiet: null, timeZone: "America/New_York" };
+  const [m] = compose([on!], { ...base, events: ["pickup"], known: ["pickup", "delivered"] }, new Date("2026-12-05T15:00:00Z"));
   assert.equal(m?.body, "Ready for pickup");
   assert.equal(m?.category, "package");
+  // Turned off in a build that offers it; an older build follows Delivered.
+  assert.equal(wants({ ...base, events: ["delivered"], known: ["pickup", "delivered"] }, on!), false);
+  assert.equal(wants({ ...base, events: ["delivered"], known: null }, on!), true);
+  assert.deepEqual(parsePrefs({ events: ["pickup"], known: ["pickup", "bogus"] })?.known, ["pickup"]);
 });
