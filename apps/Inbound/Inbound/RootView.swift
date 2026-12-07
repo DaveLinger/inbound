@@ -320,12 +320,18 @@ struct SettingsView: View {
                     }
                 }
                 NotificationSettingsSection()
+                shippingSection
                 amazonSection
-                serverSections
+                keySections
                 Section {
+                    if let pickup = model.settings?.values.pickupIsDelivered {
+                        Toggle("Pickup point counts as delivered", isOn: Binding(
+                            get: { pickup.value != "0" },
+                            set: { on in Task { try? await model.saveSettings(["pickup_is_delivered": on]); await model.load() } }
+                        ))
+                        .disabled(pickup.locked)
+                    }
                     Toggle("Color rows by carrier", isOn: $carrierColors)
-                }
-                Section {
                     Toggle("Separate incoming and outgoing lists", isOn: $separateLists)
                 }
                 #if os(macOS)
@@ -399,7 +405,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var serverSections: some View {
+    private var shippingSection: some View {
         if let set = model.settings {
             Section {
                 SetupRow(field: .ingestAddress, state: set.values.ingestAddress, edit: { editingSetting = .value(.ingestAddress) }) {
@@ -410,17 +416,24 @@ struct SettingsView: View {
             } header: {
                 Text("Shipping emails")
             }
-            if let pickup = set.values.pickupIsDelivered {
-                Section {
-                    Toggle("Pickup point counts as delivered", isOn: Binding(
-                        get: { pickup.value != "0" },
-                        set: { on in Task { try? await model.saveSettings(["pickup_is_delivered": on]); await model.load() } }
-                    ))
-                    .disabled(pickup.locked)
-                } header: {
-                    Text("Tracking")
+        } else if let addr = model.status?.ingestAddress {
+            // An older server: what it has, read-only.
+            Section {
+                LabeledContent("Forward to") {
+                    HStack(spacing: 8) {
+                        Text(addr).textSelection(.enabled)
+                        CopyButton(text: addr, help: "Copy address")
+                    }
                 }
+            } header: {
+                Text("Shipping emails")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var keySections: some View {
+        if let set = model.settings {
             Section("Server keys") {
                 ForEach(KeyService.allCases) { s in
                     KeyRow(service: s, state: set.key(s)) { editingSetting = .key(s) }
@@ -441,19 +454,6 @@ struct SettingsView: View {
                 }
             }
         } else if let st = model.status {
-            // An older server: what it has, read-only.
-            if let addr = st.ingestAddress {
-                Section {
-                    LabeledContent("Forward to") {
-                        HStack(spacing: 8) {
-                            Text(addr).textSelection(.enabled)
-                            CopyButton(text: addr, help: "Copy address")
-                        }
-                    }
-                } header: {
-                    Text("Shipping emails")
-                }
-            }
             Section("Server keys") {
                 LegacyKeyRow(name: "FedEx", detail: "Tracking", set: st.keys.fedex)
                 LegacyKeyRow(name: "UPS", detail: "Tracking", set: st.keys.ups)
