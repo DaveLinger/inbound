@@ -172,6 +172,21 @@ Sign up for USPS Informed Delivery, UPS My Choice and FedEx Delivery Manager (al
 home address. Inbound reads their emails, so packages keep updating even for carriers it can't
 track live.
 
+### 4. Optional: share it with friends and family
+
+One server can track packages for a few other people. Everyone's packages, keys and settings are
+kept apart; you, as the server's owner, can see all of it.
+
+- **Settings → People → Add someone** gives them a forwarding address on your domain (their first
+  name plus a random part). Turn on a catch-all on Email Routing so new addresses work without a
+  rule each ([docs/deploy.md](docs/deploy.md#sharing-your-server)).
+- **Invite** makes a link to send them. They open it on an iPhone or Mac with the Inbound app and
+  sign in with Apple. **Make a password** is the alternative for anyone without an Apple Account.
+- They set up their own Gmail filter to their address. Your carrier keys work for them too, with
+  a switch per key under **Settings → Share with people**.
+- **Remove** signs them out at once and deletes their packages after 30 days, unless you restore
+  them first.
+
 The apps say in Settings when your server is behind. The full walkthrough (email intake, keys, a
 custom domain, archiving, importing from Deliveries, updating, local development) is in
 **[docs/deploy.md](docs/deploy.md)**.

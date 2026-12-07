@@ -125,6 +125,25 @@ labels; UPS doesn't give API keys to personal accounts):
 
 Turn on email alerts for each. The filter above already includes their senders.
 
+## Sharing your server
+
+Each person you add under **Settings → People** gets a forwarding address on your Inbound
+subdomain, like `jane-k3x9pq@track.example.com`. So mail to new addresses reaches the Worker
+without a rule for each one, turn on the catch-all once:
+
+1. Cloudflare dashboard → **your domain → Email → Email Routing → Routing rules**.
+2. **Catch-all address** → **Edit** → action **Send to a Worker** → `inbound` → **Save**, and make
+   sure it's turned on.
+
+The Worker accepts only addresses that belong to someone on the server and turns away the rest.
+Your own custom address keeps working as before. If the dashboard shows no on/off switch for the
+catch-all, Cloudflare's API can turn it on:
+`PUT /zones/<zone id>/email/routing/rules/catch_all` with
+`{"enabled": true, "matchers": [{"type": "all"}], "actions": [{"type": "worker", "value": ["inbound"]}]}`.
+
+Sign in with Apple works with the published Inbound apps as they are. If you build the apps under
+your own bundle ID, set the Worker variable `APPLE_AUDIENCE` to it.
+
 ## Testing an email without forwarding
 
 Save any email as `.eml` (Gmail: ⋮ → *Download message*) and replay it:
