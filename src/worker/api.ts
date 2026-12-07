@@ -228,7 +228,8 @@ app.post("/api/auth/token", async (c) => {
   const b = await c.req.json<{ label?: unknown }>().catch(() => ({}) as { label?: unknown });
   return c.json({ token: await startSession(c.env.DB, c.var.uid, typeof b.label === "string" ? b.label : null) });
 });
-app.get("/api/auth/sessions", async (c) => c.json(await listSessions(c.env.DB, c.var.uid)));
+// `current` marks the one this request came from.
+app.get("/api/auth/sessions", async (c) => c.json((await listSessions(c.env.DB, c.var.uid)).map((s) => ({ ...s, current: !!c.var.session && c.var.session.startsWith(s.id) }))));
 app.delete("/api/auth/sessions/:id", async (c) => (await endSession(c.env.DB, c.var.uid, c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404)));
 /** Signs this device out (its session token stops working). */
 app.post("/api/auth/logout", async (c) => {

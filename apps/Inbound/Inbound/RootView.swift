@@ -246,9 +246,23 @@ struct SettingsView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var saved = false
+    @State private var showPeople = false
+    @State private var showSignIns = false
+
+    /// Signed in with Apple: there's no password to show or change.
+    private var tokenAccount: Bool { full && model.isConfigured && !model.cantReach && model.signedInWithToken }
+    private var isOwner: Bool { model.me?.isOwner ?? true }
 
     var body: some View {
         Form {
+            if tokenAccount {
+                Section("Inbound server") {
+                    LabeledContent("Server", value: URL(string: model.serverURL)?.host() ?? model.serverURL)
+                    if let me = model.me { LabeledContent("Signed in as", value: me.name) }
+                    Button("Signed-in devices") { showSignIns = true }
+                    Button("Sign out", role: .destructive) { model.signOut() }
+                }
+            } else {
             Section {
                 FieldRow("Server") {
                     TextField("Server", text: $server, prompt: Text(AppModel.defaultServer))
@@ -279,6 +293,7 @@ struct SettingsView: View {
                     Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
                 }
             }
+            }
             // Someone who joined with an invite, signing in on another device.
             if !full {
                 Section {
@@ -288,7 +303,24 @@ struct SettingsView: View {
                 }
             }
             if full && model.isConfigured {
-                if let update = model.serverUpdate { ServerUpdateSection(update: update) }
+                if isOwner, let update = model.serverUpdate { ServerUpdateSection(update: update) }
+                if model.me?.isOwner == true {
+                    Section {
+                        Button {
+                            showPeople = true
+                        } label: {
+                            LabeledContent("People") {
+                                let n = model.people.filter { !$0.isOwner }.count
+                                HStack(spacing: 6) {
+                                    Text(n == 0 ? "Just you" : "\(n + 1)")
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 NotificationSettingsSection()
                 amazonSection
                 serverSections
@@ -321,6 +353,8 @@ struct SettingsView: View {
             }
         }
         .sheet(item: $editingSetting) { SettingEditor(edit: $0) }
+        .sheet(isPresented: $showPeople) { PeopleView() }
+        .sheet(isPresented: $showSignIns) { SignInsView() }
         .sheet(isPresented: $amazonSignIn) {
             AmazonSignInView { ok in
                 if ok { Task { await amazon.signedIn(model) } }
@@ -392,6 +426,20 @@ struct SettingsView: View {
             Section("Server keys") {
                 ForEach(KeyService.allCases) { s in
                     KeyRow(service: s, state: set.key(s)) { editingSetting = .key(s) }
+                }
+            }
+            // The owner decides which of their keys everyone else on the server uses.
+            if set.shared != nil, model.people.contains(where: { !$0.isOwner }) {
+                let mine = KeyService.allCases.filter { set.key($0).isSet }
+                if !mine.isEmpty {
+                    Section("Share with people") {
+                        ForEach(mine) { s in
+                            Toggle(s.name, isOn: Binding(
+                                get: { set.isShared(s) },
+                                set: { on in Task { try? await model.saveSettings(["share": [s.rawValue: on]]) } }
+                            ))
+                        }
+                    }
                 }
             }
         } else if let st = model.status {

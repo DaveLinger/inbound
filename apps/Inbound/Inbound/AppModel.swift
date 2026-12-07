@@ -120,6 +120,9 @@ final class AppModel {
         #endif
     }
 
+    /// Signed in with Apple (a session token) rather than the server password.
+    var signedInWithToken: Bool { Keychain.read("password")?.hasPrefix("inb_") == true }
+
     func signOut() {
         // A session token is signed out on the server too, so it stops working anywhere it was copied.
         if let c = client, c.password.hasPrefix("inb_") {
@@ -127,6 +130,8 @@ final class AppModel {
         }
         Keychain.delete("password")
         hasPassword = false
+        me = nil
+        people = []
         active = []
         archived = []
         archiveLoaded = false
@@ -271,9 +276,15 @@ final class AppModel {
     }
 
     var settings: ServerSettings?
+    /// Who's signed in; nil on servers from before people could share one.
+    var me: Me?
+    /// Everyone on the server, for its owner.
+    var people: [Person] = []
 
     func loadSettings() async {
         guard let c = client else { return }
+        me = try? await c.get("/api/me")
+        if me?.isOwner == true { await loadPeople() }
         // Servers from before settings could be entered in the app answer 404; Settings then
         // shows the keys from /api/status, read-only.
         settings = try? await c.get("/api/settings")

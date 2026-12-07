@@ -9,6 +9,10 @@ struct ServerSettings: Decodable {
         var error: String?
         var onServer: Bool { source == "server" }
         var isSet: Bool { source != nil }
+        /// Someone else on the server using the owner's key.
+        var shared: Bool { source == "shared" }
+        /// Their own key, saved from the apps.
+        var own: Bool { source == "app" }
     }
     struct Value: Decodable {
         var value: String?
@@ -22,8 +26,24 @@ struct ServerSettings: Decodable {
         /// Missing on servers from before the setting.
         var pickupIsDelivered: Value?
     }
+    /// The owner's switches: which of their keys other people may use. Only the owner gets these.
+    struct Shared: Decodable {
+        var fedex, ups, usps, anthropic, seventeenTrack: Bool
+    }
     var keys: Keys
     var values: Values
+    var shared: Shared?
+
+    func isShared(_ s: KeyService) -> Bool {
+        guard let shared else { return false }
+        switch s {
+        case .fedex: return shared.fedex
+        case .ups: return shared.ups
+        case .usps: return shared.usps
+        case .seventeenTrack: return shared.seventeenTrack
+        case .anthropic: return shared.anthropic
+        }
+    }
 
     func key(_ s: KeyService) -> Key {
         switch s {
@@ -137,6 +157,8 @@ struct KeyRow: View {
             Spacer()
             if state.error != nil {
                 Label("Enter again", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            } else if state.shared {
+                Label("Shared", systemImage: "person.2.fill").foregroundStyle(.green)
             } else {
                 Label(state.isSet ? "Set" : "Not set", systemImage: state.isSet ? "checkmark.circle.fill" : "minus.circle")
                     .foregroundStyle(state.isSet ? .green : .secondary)
@@ -240,25 +262,27 @@ struct SettingEditor: View {
         let state = model.settings?.key(s)
         Section {
             if s.paired {
-                TextField("Client ID", text: $first, prompt: Text(state?.hint.map { "Saved: …\($0)" } ?? "Client ID"))
+                TextField("Client ID", text: $first, prompt: Text(state?.own == true ? state?.hint.map { "Saved: …\($0)" } ?? "Client ID" : "Client ID"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                SecureField("Client secret", text: $second, prompt: Text(state?.isSet == true ? "Saved" : "Client secret"))
+                SecureField("Client secret", text: $second, prompt: Text(state?.own == true ? "Saved" : "Client secret"))
             } else {
-                SecureField("API key", text: $first, prompt: Text(state?.isSet == true ? "Saved" : "API key"))
+                SecureField("API key", text: $first, prompt: Text(state?.own == true ? "Saved" : "API key"))
             }
         } footer: {
             if let error {
                 Text(error).foregroundStyle(.red)
             } else if let e = state?.error {
                 Text(e).foregroundStyle(.orange)
+            } else if state?.shared == true {
+                Text("Using a shared key. Enter your own to use it instead.")
             } else {
                 Link("Get keys at \(s.signup.label)", destination: s.signup.url)
             }
         }
-        if state?.isSet == true || state?.error != nil {
+        if state?.own == true || state?.error != nil {
             Section {
                 Button("Remove \(s.name) key", role: .destructive) { remove(s) }
             }
