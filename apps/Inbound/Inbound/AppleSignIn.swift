@@ -21,8 +21,12 @@ struct AppleSignInButton: View {
         } onCompletion: { result in
             switch result {
             case .failure(let e):
-                // Closing Apple's sheet isn't an error worth showing.
-                if (e as? ASAuthorizationError)?.code != .canceled { onError(e.localizedDescription) }
+                // Closing Apple's sheet isn't an error worth showing; Apple's own messages are codes.
+                switch (e as? ASAuthorizationError)?.code {
+                case .canceled: break
+                case .unknown: onError("Sign in to your Apple Account in Settings, then try again.")
+                default: onError("Sign in with Apple didn't work. Try again.")
+                }
             case .success(let auth):
                 guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
                       let data = cred.identityToken, let token = String(data: data, encoding: .utf8)

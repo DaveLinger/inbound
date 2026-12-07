@@ -11,5 +11,10 @@
 	<array>
 		<string>group.dev.linger.inbound</string>
 	</array>
+	<!-- Sign in with Apple, for people joining a shared server (docs/multi-user.md). -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 </dict>
 </plist>
