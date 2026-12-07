@@ -30,9 +30,16 @@ struct ServerSettings: Decodable {
     struct Shared: Decodable {
         var fedex, ups, usps, anthropic, seventeenTrack: Bool
     }
+    /// Gmail's forwarding confirmation, until the first forwarded email arrives. Missing on older servers.
+    struct GmailConfirmation: Decodable {
+        var code: String?
+        var link: String?
+        var receivedAt: String
+    }
     var keys: Keys
     var values: Values
     var shared: Shared?
+    var gmailConfirmation: GmailConfirmation?
 
     func isShared(_ s: KeyService) -> Bool {
         guard let shared else { return false }

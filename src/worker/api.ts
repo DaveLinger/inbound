@@ -10,6 +10,7 @@ import {
   dashboardStats,
   historyStats,
   amazonQueue,
+  pendingGmailConfirmation,
   applyClientUpdate,
   applyWebRead,
   recordWebError,
@@ -615,7 +616,10 @@ app.get("/api/status", async (c) => {
  * a Worker secret, which the apps can't change; "app" = saved here), never the keys. PUT takes
  * any subset; see saveSettings. New keys are tried first and refused if the service says no.
  */
-app.get("/api/settings", async (c) => c.json(await describeSettings(c.env, c.var.uid)));
+app.get("/api/settings", async (c) => {
+  const [settings, gmail] = await Promise.all([describeSettings(c.env, c.var.uid), pendingGmailConfirmation(c.env.DB, c.var.uid)]);
+  return c.json({ ...settings, gmail_confirmation: gmail });
+});
 app.put("/api/settings", async (c) => {
   const body = await c.req.json().catch(() => null);
   try {

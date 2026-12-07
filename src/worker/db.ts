@@ -746,6 +746,30 @@ export async function packagesWithErrors(db: D1Database, uid: Uid) {
   return results;
 }
 
+/**
+ * Gmail's forwarding confirmation, while it still matters: the newest one from the last 7 days,
+ * as long as no forwarded email has been read since (once one has, forwarding works).
+ */
+export async function pendingGmailConfirmation(db: D1Database, uid: Uid): Promise<{ code: string | null; link: string | null; received_at: string } | null> {
+  const row = await db
+    .prepare(
+      `SELECT received_at, parse_result FROM emails
+        WHERE user_id = ? AND outcome = 'verification' AND received_at > ?
+          AND NOT EXISTS (SELECT 1 FROM emails later WHERE later.user_id = emails.user_id AND later.received_at > emails.received_at
+                            AND later.outcome IN ('created', 'updated', 'ignored', 'duplicate'))
+        ORDER BY received_at DESC LIMIT 1`,
+    )
+    .bind(uid, new Date(Date.now() - 7 * 86_400_000).toISOString())
+    .first<{ received_at: string; parse_result: string | null }>();
+  if (!row) return null;
+  let v: { code?: string; link?: string } = {};
+  try {
+    v = (JSON.parse(row.parse_result ?? "{}") as { verification?: typeof v }).verification ?? {};
+  } catch { /* an unreadable log entry: nothing to show */ }
+  if (!v.code && !v.link) return null;
+  return { code: v.code ?? null, link: v.link ?? null, received_at: row.received_at };
+}
+
 export async function recentEmails(db: D1Database, uid: Uid, limit = 50) {
   const { results } = await db
     .prepare(

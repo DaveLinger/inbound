@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { test, before } from "node:test";
 import { d1 } from "./helpers/d1.ts";
 import { prepare, withSettings, saveSettings, describeSettings } from "../src/worker/settings.ts";
-import { recipientUser } from "../src/worker/email.ts";
+import { ingestEmail, recipientUser } from "../src/worker/email.ts";
 import { gmailToken, gmailTokenMatches } from "../src/worker/auth.ts";
-import { createShipment, dueShipments, OWNER } from "../src/worker/db.ts";
+import { createShipment, dueShipments, pendingGmailConfirmation, OWNER } from "../src/worker/db.ts";
 import {
   addPerson, addressSlug, createInvite, disablePerson, endSession, fillAddresses, getPerson, listSessions, personByAddress,
   personByPassword, personBySession, purgeRemoved, redeemInvite, restorePerson, setPassword, startSession, REMOVE_AFTER_DAYS,
@@ -172,4 +172,33 @@ test("the Gmail script key is per person", async () => {
   assert.ok(!(await gmailTokenMatches(theirs, "pw", 8)));
   assert.ok(!(await gmailTokenMatches(theirs, "pw")));
   assert.ok(await gmailTokenMatches(mine, "pw"));
+});
+
+test("Gmail's forwarding confirmation: fills in where their mail comes from, and shows until forwarding works", async () => {
+  const p = await addPerson(db, "Gmail Setup", DOMAIN);
+  const mail = (o: Partial<Parameters<typeof ingestEmail>[2]>) => ({
+    envelopeFrom: "forwarding-noreply@google.com", to: p.ingest_address!, fromAddress: "forwarding-noreply@google.com", fromName: "Gmail Team",
+    subject: "(#123456789) Gmail Forwarding Confirmation", html: "", receivedAt: new Date(),
+    text: `friend@gmail.com has requested to automatically forward mail to your email address ${p.ingest_address}.\nConfirmation code: 123456789\n\nhttps://mail-settings.google.com/mail/vf-abc\n`,
+    ...o,
+  });
+  assert.equal((await withSettings(env, p.id)).FORWARDER, undefined);
+  const r = await ingestEmail(await withSettings(env, p.id), p.id, mail({}));
+  assert.equal(r.outcome, "verification");
+  assert.equal((await withSettings(env, p.id)).FORWARDER, "friend@gmail.com");
+  const pending = await pendingGmailConfirmation(db, p.id);
+  assert.equal(pending?.code, "123456789");
+  assert.match(pending?.link ?? "", /^https:\/\/mail-settings\.google\.com/);
+  assert.equal(await pendingGmailConfirmation(db, OWNER), null, "only theirs");
+
+  // An address already set stays as it is.
+  await saveSettings(env, p.id, { forwarder: "other@gmail.com" });
+  await ingestEmail(await withSettings(env, p.id), p.id, mail({}));
+  assert.equal((await withSettings(env, p.id)).FORWARDER, "other@gmail.com");
+
+  // Forwarding works once their first real email arrives: the code stops showing.
+  await new Promise((r) => setTimeout(r, 5));
+  const ok = await ingestEmail(await withSettings(env, p.id), p.id, mail({ envelopeFrom: "other+caf_=x@gmail.com", fromAddress: "news@example.com", subject: "Weekly news", text: "Nothing shipped." }));
+  assert.equal(ok.outcome, "ignored");
+  assert.equal(await pendingGmailConfirmation(db, p.id), null);
 });

@@ -439,8 +439,25 @@ struct SettingsView: View {
                 }
                 SetupRow(field: .forwarder, state: set.values.forwarder, edit: { editingSetting = .value(.forwarder) }) { EmptyView() }
                 SetupRow(field: .ownerName, state: set.values.ownerName, edit: { editingSetting = .value(.ownerName) }) { EmptyView() }
+                if let gmail = set.gmailConfirmation {
+                    if let code = gmail.code {
+                        LabeledContent("Gmail code") {
+                            HStack(spacing: 8) {
+                                Text(code).font(.body.monospaced()).textSelection(.enabled)
+                                CopyButton(text: code, help: "Copy code")
+                            }
+                        }
+                    }
+                    if let link = gmail.link.flatMap(URL.init(string:)) {
+                        Link("Confirm forwarding in Gmail", destination: link)
+                    }
+                }
             } header: {
                 Text("Shipping emails")
+            } footer: {
+                if set.gmailConfirmation != nil {
+                    Text("Gmail sent this to confirm forwarding to your address. Enter the code in Gmail, or tap Confirm.")
+                }
             }
             .id("shipping")
         } else if let addr = model.status?.ingestAddress {

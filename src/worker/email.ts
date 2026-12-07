@@ -18,7 +18,7 @@ import {
 } from "./db.ts";
 import type { Env } from "./env.ts";
 import { notifyChanges } from "./notify.ts";
-import { withSettings } from "./settings.ts";
+import { saveSettings, withSettings } from "./settings.ts";
 import { personByAddress } from "./people.ts";
 
 export interface IngestOutcome {
@@ -36,14 +36,15 @@ export interface IngestOutcome {
  * appears at the start of the envelope sender.
  */
 export function isTrustedSender(envelopeFrom: string, forwarder: string | undefined, fromAddress: string): boolean {
+  const env = envelopeFrom.toLowerCase();
+  // Gmail's own forwarding-confirmation message comes straight from Google, before anyone has
+  // said which address forwards to them (it's what fills that in).
+  if (fromAddress.toLowerCase() === "forwarding-noreply@google.com" && env.endsWith("@google.com")) return true;
   if (!forwarder) return false;
   const f = forwarder.toLowerCase();
-  const env = envelopeFrom.toLowerCase();
   const [local, domain] = f.split("@");
   if (env === f) return true;
   if (domain && env.endsWith(`@${domain}`) && env.startsWith(`${local}+caf_`)) return true;
-  // Gmail's own forwarding-confirmation message comes straight from Google.
-  if (fromAddress.toLowerCase() === "forwarding-noreply@google.com" && env.endsWith("@google.com")) return true;
   return false;
 }
 
@@ -111,9 +112,15 @@ export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts:
 
   const result = await analyzeEmail(env, uid, email);
   if (result.kind === "gmail_verification") {
-    // Surfaced in the web UI's email log; Dave clicks the link or enters the code.
+    // The apps and the web page show the code and link until forwarding works (pendingGmailConfirmation).
     console.log("Gmail forwarding verification", result.verification);
     await log("verification", result);
+    // Gmail names the address asking to forward. Someone who hasn't said where their mail comes
+    // from would otherwise have every forwarded email turned away.
+    const forwarder = result.verification?.forwarder;
+    if (forwarder && !env.FORWARDER) {
+      await saveSettings(env, uid, { forwarder }).catch((e) => console.error("saving forwarder failed", e));
+    }
     return { outcome: "verification", emailId, result, shipmentIds: [] };
   }
 
