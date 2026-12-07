@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { trackingNote, type NoteInput } from "../src/worker/tracking-note.ts";
 import { compose, detectService, wants, type DevicePrefs } from "../src/worker/notify-core.ts";
-import { shouldWake } from "../src/worker/wake.ts";
+import { wakePlan } from "../src/worker/wake.ts";
 import { gmailScript } from "../src/worker/gmail-script.ts";
 
 const NOW = Date.parse("2026-12-03T18:00:00Z");
@@ -68,15 +68,29 @@ test("service alerts reach any device with notifications on, alone", () => {
   assert.equal(msgs[0]!.title, "17TRACK is out of free credits");
 });
 
-test("wake: only when something is due, nothing read lately, and not too often", () => {
-  const base = { due: 2, devices: 1, lastWake: null, lastRead: null };
-  assert.equal(shouldWake(base, NOW), true);
-  assert.equal(shouldWake({ ...base, due: 0 }, NOW), false);
-  assert.equal(shouldWake({ ...base, devices: 0 }, NOW), false);
-  assert.equal(shouldWake({ ...base, lastWake: new Date(NOW - 10 * 60_000).toISOString() }, NOW), false);
-  assert.equal(shouldWake({ ...base, lastRead: { value: "ok", updated_at: new Date(NOW - 10 * 60_000).toISOString() } }, NOW), false);
-  assert.equal(shouldWake({ ...base, lastRead: { value: "ok", updated_at: hoursAgo(2) } }, NOW), true);
-  assert.equal(shouldWake({ ...base, lastRead: { value: "challenge", updated_at: hoursAgo(2) } }, NOW), false);
+test("wake: carrier pages only when due, nothing read lately, and not too often", () => {
+  const base = { due: 2, lastRead: null, amazon: [], amazonState: null, devices: 1, lastWake: null };
+  assert.deepEqual(wakePlan(base, NOW), { web: true, amazon: false });
+  assert.equal(wakePlan({ ...base, due: 0 }, NOW), null);
+  assert.equal(wakePlan({ ...base, devices: 0 }, NOW), null);
+  assert.equal(wakePlan({ ...base, lastWake: new Date(NOW - 10 * 60_000).toISOString() }, NOW), null);
+  assert.equal(wakePlan({ ...base, lastRead: { value: "ok", updated_at: new Date(NOW - 10 * 60_000).toISOString() } }, NOW), null);
+  assert.deepEqual(wakePlan({ ...base, lastRead: { value: "ok", updated_at: hoursAgo(2) } }, NOW), { web: true, amazon: false });
+  assert.equal(wakePlan({ ...base, lastRead: { value: "challenge", updated_at: hoursAgo(2) } }, NOW), null);
+});
+
+test("wake: Amazon orders not checked for 30 minutes, only while signed in to Amazon", () => {
+  const signedIn = { value: "signed_in", updated_at: hoursAgo(5) };
+  const base = { due: 0, lastRead: null, amazon: [{ client_checked_at: hoursAgo(1) }], amazonState: signedIn, devices: 1, lastWake: null };
+  assert.deepEqual(wakePlan(base, NOW), { web: false, amazon: true });
+  assert.deepEqual(wakePlan({ ...base, amazon: [{ client_checked_at: null }] }, NOW), { web: false, amazon: true });
+  assert.equal(wakePlan({ ...base, amazon: [{ client_checked_at: new Date(NOW - 10 * 60_000).toISOString() }] }, NOW), null, "checked lately");
+  assert.equal(wakePlan({ ...base, amazon: [] }, NOW), null, "no Amazon orders open");
+  assert.equal(wakePlan({ ...base, amazonState: null }, NOW), null, "never signed in");
+  assert.equal(wakePlan({ ...base, amazonState: { ...signedIn, value: "signed_out" } }, NOW), null);
+  assert.equal(wakePlan({ ...base, amazonState: { ...signedIn, value: "challenge" } }, NOW), null);
+  assert.deepEqual(wakePlan({ ...base, due: 3 }, NOW), { web: true, amazon: true });
+  assert.equal(wakePlan({ ...base, lastWake: new Date(NOW - 10 * 60_000).toISOString() }, NOW), null, "one wake per 30 minutes");
 });
 
 test("Gmail script carries the address and key, and parses", () => {

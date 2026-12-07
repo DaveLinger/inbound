@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct InboundApp: App {
     @State private var model = AppModel.shared
-    @State private var amazon = AmazonChecker()
+    @State private var amazon = AmazonChecker.shared
     @State private var web = CarrierWebChecker.shared
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate

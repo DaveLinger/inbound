@@ -6,6 +6,8 @@ import Observation
 /// time, a few seconds apart, a few pages per run.
 @Observable
 final class AmazonChecker {
+    /// One for the app: the views and a silent wake share its session and its "running" flag.
+    static let shared = AmazonChecker()
     static let perRun = 8
     static let pause: Duration = .seconds(4)
     static let minGap: TimeInterval = 30 * 60
@@ -52,7 +54,11 @@ final class AmazonChecker {
         await run(model)
     }
 
-    func run(_ model: AppModel) async {
+    /// `limit` and `deadline` (seconds) are for a silent wake: iOS gives about 30 seconds, so one
+    /// order, and no new page once the time is mostly gone.
+    func run(_ model: AppModel, limit: Int = AmazonChecker.perRun, deadline: TimeInterval? = nil) async {
+        let started = Date.now
+        func timeLeft() -> Bool { deadline.map { Date.now.timeIntervalSince(started) < $0 / 2 } ?? true }
         guard !running, model.isConfigured else { return }
         await refreshSession()
         // Never signed in on this device: nothing to do, and nothing to report.
@@ -67,10 +73,11 @@ final class AmazonChecker {
 
         let queue: AmazonQueue
         do { queue = try await model.amazonQueue() } catch { note("Queue", error.localizedDescription, ok: false); return }
-        let items = queue.items.prefix(Self.perRun)
+        let items = queue.items.prefix(limit)
         if items.isEmpty { note("Amazon", "Nothing to check", ok: true); return }
 
         for (i, item) in items.enumerated() {
+            if Task.isCancelled || (i > 0 && !timeLeft()) { break }
             if i > 0 { try? await Task.sleep(for: Self.pause) }
             progress = "Checking \(i + 1) of \(items.count)"
             guard let url = URL(string: item.url) else { continue }
@@ -85,9 +92,9 @@ final class AmazonChecker {
                 }
                 // An order page: take its items, then follow this shipment's "Track package" link.
                 var orderItems: [AmazonPageRead.RawItem] = []
-                if !page.finalURL.contains("progress-tracker"), let r = page.read, let link = r.trackLink, let next = URL(string: link) {
+                if !page.finalURL.contains("progress-tracker"), let r = page.read, let link = r.trackLink, let next = URL(string: link), timeLeft() {
                     orderItems = r.items
-                    try? await Task.sleep(for: Self.pause)
+                    try? await Task.sleep(for: deadline == nil ? Self.pause : .seconds(1))
                     page = try await reader.read(next)
                 }
                 guard var read = page.read else {

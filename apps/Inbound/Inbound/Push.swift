@@ -208,14 +208,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Push.shared.didFail(error)
     }
-    /// A silent push from the server: packages only this app can check are due. iOS allows about
-    /// 30 seconds, so a page or two at most.
+    /// A silent push from the server: packages only this app can check are due (carrier pages,
+    /// Amazon orders or both). iOS allows about 30 seconds, so a page or two at most.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        guard userInfo["wake"] as? String == "web" else { return completionHandler(.noData) }
+        let wake = userInfo["wake"] as? String
+        let web = wake == "web"
+        let amazon = wake == "amazon" || userInfo["amazon"] != nil
+        guard web || amazon else { return completionHandler(.noData) }
         nonisolated(unsafe) let done = completionHandler
         Task {
-            let n = await CarrierWebChecker.shared.run(AppModel.shared, limit: 3, deadline: 20)
+            var n = 0
+            if web { n = await CarrierWebChecker.shared.run(AppModel.shared, limit: amazon ? 1 : 3, deadline: amazon ? 10 : 20) }
+            if amazon {
+                let before = AmazonChecker.shared.lastRun
+                await AmazonChecker.shared.run(AppModel.shared, limit: 1, deadline: web ? 12 : 20)
+                if AmazonChecker.shared.lastRun != before { n += 1 }
+            }
             done(n > 0 ? .newData : .noData)
         }
     }

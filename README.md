@@ -13,7 +13,7 @@ Deliveries export, history and all.
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
 ![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
-![Tests](https://img.shields.io/badge/tests-119-brightgreen)
+![Tests](https://img.shields.io/badge/tests-120-brightgreen)
 
 [Design principles](#design-principles) · [How it works](#how-it-works) · [Example emails](#example-emails) ·
 [Quick start](#quick-start) · [**Build plan →**](PLAN.md)
@@ -54,7 +54,7 @@ Each package is tracked by the best source that will answer for it:
 | --- | --- | --- |
 | **1. Carrier APIs** (UPS, FedEx, USPS) | The server | The best data: fast, clean, free, and it refreshes on its own around the clock |
 | **2. 17TRACK** | The server | An aggregator for numbers a carrier's API won't serve. Free credits only, never history |
-| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort, and a check on 17TRACK when it has no expected date or no new scan in 6 hours. The page has to be read from your own device to get past bot detection. A Mac reads whenever the app is running; an iPhone reads while open, and the server wakes it with a silent push when something is due |
+| **3. The carrier's tracking page** | Your iPhone or Mac | Last resort, and a check on 17TRACK when it has no expected date or no new scan in 6 hours. The page has to be read from your own device to get past bot detection. A Mac reads whenever the app is running; an iPhone reads while open, and the server wakes it with a silent push when something is due (Amazon order pages too, once you sign in to Amazon in the app) |
 
 Carrier emails fill the gaps between lookups: USPS Informed Delivery, UPS My Choice and FedEx
 Delivery Manager are free, and their "out for delivery" and "delivered" emails update packages on
