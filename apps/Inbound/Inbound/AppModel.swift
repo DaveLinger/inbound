@@ -100,6 +100,7 @@ final class AppModel {
         Shared.serverURL = trimmed
         hasPassword = true
         lastError = nil
+        pendingJoin = nil  // closes the invite sheet
         await load()
     }
 

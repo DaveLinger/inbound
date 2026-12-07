@@ -1,6 +1,6 @@
 # Sharing a server (multi-user plan)
 
-Status: phase 1 (data model and scoping) deployed. Phase 2 (sign-in, people, addresses, shared keys) deployed. Phase 3 (Sign in with Apple) server deployed; capability on and apps signed with it, not yet tried end to end with a real Apple Account. Phase 4 (app screens: People, account, shared keys) in TestFlight 0.5 (2026-12-07) and its server tweak deployed. Phase 5 not started. Self-hosting stays the default and doesn't change: a server with one
+Status: phase 1 (data model and scoping) deployed. Phase 2 (sign-in, people, addresses, shared keys) deployed. Phase 3 (Sign in with Apple) server deployed; capability on and apps signed with it, tried end to end on a real iPhone 2026-12-07 (works). Phase 4 (app screens: People, account, shared keys) in TestFlight 0.5 (2026-12-07) and its server tweak deployed. Phase 5 not started. Self-hosting stays the default and doesn't change: a server with one
 person works exactly as it does today, with its password and nothing new to set up.
 
 ## What it is

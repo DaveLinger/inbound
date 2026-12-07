@@ -92,8 +92,6 @@ struct JoinView: View {
             do { invite = try await APIClient(base: url, password: "").get("/api/auth/invite?code=\(code)") }
             catch { self.error = error.localizedDescription }
         }
-        // Signed in: the main screen takes over.
-        .onChange(of: model.serverURL) { if model.hasPassword && model.serverURL == join.server { dismiss() } }
     }
 
     private var host: String { URL(string: join.server)?.host() ?? join.server }
