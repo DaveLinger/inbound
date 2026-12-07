@@ -175,7 +175,7 @@ track live.
 ### 4. Optional: share it with friends and family
 
 One server can track packages for a few other people. Everyone's packages, keys and settings are
-kept apart; you, as the server's owner, can see all of it.
+kept apart, and all of it is stored in the database on your server.
 
 - **Settings → People → Add someone** gives them a forwarding address on your domain (their first
   name plus a random part). Turn on a catch-all on Email Routing so new addresses work without a
