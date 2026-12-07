@@ -13,7 +13,7 @@ Deliveries export, history and all.
 ![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 ![Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)
 ![Cost](https://img.shields.io/badge/hosting-%240%20free%20tier-success)
-![Tests](https://img.shields.io/badge/tests-113-brightgreen)
+![Tests](https://img.shields.io/badge/tests-119-brightgreen)
 
 [Design principles](#design-principles) · [How it works](#how-it-works) · [Example emails](#example-emails) ·
 [Quick start](#quick-start) · [**Build plan →**](PLAN.md)

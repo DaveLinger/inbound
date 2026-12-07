@@ -20,7 +20,7 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: Inbound
-        excludes: ["Info-iOS.plist"]
+        excludes: ["Info-iOS.plist", "Info-macOS.plist"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.linger.inbound
@@ -44,6 +44,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Background refresh (USPS website checks) needs keys the generated Info.plist can't set.
         "INFOPLIST_FILE[sdk=iphone*]": Inbound/Info-iOS.plist
+        # Invite links (inbound://join), which the generated Info.plist can't declare either.
+        "INFOPLIST_FILE[sdk=macosx*]": Inbound/Info-macOS.plist
         "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": Inbound/Inbound-iOS.entitlements
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Inbound/Inbound-macOS.entitlements
     dependencies:

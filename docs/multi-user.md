@@ -1,6 +1,6 @@
 # Sharing a server (multi-user plan)
 
-Status: phase 1 (data model and scoping) deployed. Phase 2 (sign-in, people, addresses, shared keys) deployed. Phases 3–5 not started. Self-hosting stays the default and doesn't change: a server with one
+Status: phase 1 (data model and scoping) deployed. Phase 2 (sign-in, people, addresses, shared keys) deployed. Phase 3 (Sign in with Apple) built, not deployed; the apps need the capability turned on before it works. Phases 4–5 not started. Self-hosting stays the default and doesn't change: a server with one
 person works exactly as it does today, with its password and nothing new to set up.
 
 ## What it is
@@ -125,7 +125,13 @@ package's `user_id` from the row and pass it down.
 - Apple's `sub` is the same for a person across every server, as long as they use the same app
   build. So self-hosters on the TestFlight build get Sign in with Apple too.
 - One-time setup in the Apple developer portal: turn on the Sign in with Apple capability for
-  `dev.linger.inbound`. The owner does this; Claude doesn't change portal settings.
+  `dev.linger.inbound`. The owner does this; Claude doesn't change portal settings. After that,
+  the apps get the `com.apple.developer.applesignin` entitlement; until then the button shows
+  but Apple refuses the sign-in.
+- `GET /api/auth/invite?code=` tells the join screen whose server it is without using the code.
+- A used invite is fine for someone already signed in with that Apple ID (they opened the link
+  again). A new invite moves a person to a new Apple ID. An Apple ID already tied to someone
+  active on the server can't join as a second person.
 
 ### Passwords (owner, App Review, fallback)
 

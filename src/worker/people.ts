@@ -239,6 +239,37 @@ export async function redeemInvite(db: D1Database, code: string): Promise<Uid | 
   return row ? asUid(row.user_id) : null;
 }
 
+/** Who an invite is for, without using it up (for the join screen). */
+export async function inviteInfo(db: D1Database, code: string): Promise<Person | null> {
+  return db
+    .prepare(
+      `SELECT u.* FROM invites i JOIN users u ON u.id = i.user_id
+        WHERE /* all users: by code */ i.code_hash = ? AND i.used_at IS NULL AND i.expires_at > ? AND u.disabled_at IS NULL`,
+    )
+    .bind(await sha256(code.trim().toLowerCase()), now())
+    .first<Person>();
+}
+
+// MARK: Sign in with Apple
+
+/** Whose Apple ID this is: the person, or null. A removed person comes back with disabled_at set. */
+export async function personByAppleSub(db: D1Database, sub: string): Promise<Person | null> {
+  return db.prepare("SELECT * FROM users WHERE apple_sub = ?").bind(sub).first<Person>();
+}
+
+/**
+ * Ties an Apple ID to someone (their first sign-in, or a move to a new Apple ID). An Apple ID
+ * still tied to someone else who's active is refused; one left on a removed person moves over.
+ */
+export async function linkApple(db: D1Database, uid: Uid, sub: string): Promise<void> {
+  const holder = await personByAppleSub(db, sub);
+  if (holder && holder.id !== uid) {
+    if (!holder.disabled_at) throw new PeopleError("This Apple ID already signs in as someone else on this server.");
+    await db.prepare("UPDATE users SET apple_sub = NULL WHERE id = ?").bind(holder.id).run();
+  }
+  await db.prepare("UPDATE users SET apple_sub = ? WHERE id = ?").bind(sub, uid).run();
+}
+
 // MARK: Email
 
 /** Whose forwarding address this is, among the people added to the server. The owner's is handled separately. */

@@ -6,9 +6,11 @@ struct APIError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Talks to the Inbound worker with the same basic auth the web page uses.
+/// Talks to the Inbound worker: the server password as basic auth (like the web page), or a
+/// session token from Sign in with Apple, which starts with `inb_`.
 struct APIClient {
     var base: URL
+    /// The server password, or a session token.
     var password: String
 
     func get<T: Decodable>(_ path: String, as: T.Type = T.self) async throws -> T {
@@ -26,7 +28,11 @@ struct APIClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 30
-        req.setValue("Basic " + Data("app:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        if password.hasPrefix("inb_") {
+            req.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
+        } else if !password.isEmpty {
+            req.setValue("Basic " + Data("app:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -34,7 +40,7 @@ struct APIClient {
         let (data, response) = try await URLSession.shared.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            if code == 401 { throw APIError(message: "Wrong password", status: code) }
+            if code == 401 { throw APIError(message: password.hasPrefix("inb_") ? "Signed out. Sign in again." : "Wrong password", status: code) }
             let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
             throw APIError(message: msg ?? HTTPURLResponse.localizedString(forStatusCode: code).capitalized, status: code)
         }

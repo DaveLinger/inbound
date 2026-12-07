@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import WidgetKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// Everything the screens share: the server connection, both lists, and the actions.
 @Observable
@@ -81,7 +84,47 @@ final class AppModel {
         await load()
     }
 
+    /// Signs in with Apple's identity token. `code` is the invite, the first time on this server.
+    func signInWithApple(server: String, identityToken: String, nonce: String, code: String?) async throws {
+        let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: trimmed), url.scheme == "https" || url.host == "localhost" else {
+            throw APIError(message: "Enter an https:// address")
+        }
+        struct Body: Encodable { var identity_token: String; var nonce: String; var code: String?; var label: String }
+        struct Reply: Decodable { var token: String }
+        let reply: Reply = try await APIClient(base: url, password: "").send(
+            "POST", "/api/auth/apple", json: Body(identity_token: identityToken, nonce: nonce, code: code, label: Self.deviceName))
+        UserDefaults.standard.set(trimmed, forKey: "serverURL")
+        Keychain.write("password", reply.token)
+        serverURL = trimmed
+        Shared.serverURL = trimmed
+        hasPassword = true
+        lastError = nil
+        await load()
+    }
+
+    /// Opened from an invite link: inbound://join?server=…&code=…
+    struct Join: Identifiable, Equatable {
+        var server: String
+        var code: String
+        var id: String { server + code }
+    }
+    var pendingJoin: Join?
+
+    /// What the server calls this device in its list of sign-ins.
+    static var deviceName: String {
+        #if os(iOS)
+        UIDevice.current.model
+        #else
+        Host.current().localizedName ?? "Mac"
+        #endif
+    }
+
     func signOut() {
+        // A session token is signed out on the server too, so it stops working anywhere it was copied.
+        if let c = client, c.password.hasPrefix("inb_") {
+            Task { try? await c.send("POST", "/api/auth/logout") }
+        }
         Keychain.delete("password")
         hasPassword = false
         active = []

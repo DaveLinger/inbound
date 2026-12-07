@@ -52,9 +52,13 @@ import {
   getPerson,
   listPeople,
   listSessions,
+  inviteInfo,
+  linkApple,
   PeopleError,
+  personByAppleSub,
   personByPassword,
   personBySession,
+  redeemInvite,
   renamePerson,
   restorePerson,
   setPassword,
@@ -62,6 +66,7 @@ import {
   touchPerson,
 } from "./people.ts";
 import { GMAIL_SCRIPT_SENDER, gmailScript } from "./gmail-script.ts";
+import { AppleError, DEFAULT_AUDIENCE, verifyAppleToken } from "./apple.ts";
 import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError, withSettings } from "./settings.ts";
 import { deviceCount, markSeen, notifyChanges, ownsDevice, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
@@ -121,6 +126,58 @@ app.post("/api/gmail", async (c) => {
   const r = await ingestEmail(env, uid, email, { skipSenderCheck: true, dedupe: true });
   if (r.outcome === "created" || r.outcome === "updated") c.executionCtx.waitUntil(notifyChanges(env).catch((e) => console.error("notify", e)));
   return c.json({ outcome: r.outcome });
+});
+
+// ---- Joining and Sign in with Apple (before signing in) ----
+
+/** What the join screen shows for an invite: whose server it is and who it's for. Doesn't use it up. */
+app.get("/api/auth/invite", async (c) => {
+  const p = await inviteInfo(c.env.DB, c.req.query("code") ?? "");
+  if (!p) return c.json({ error: "This invite has expired or been used. Ask for a new one." }, 404);
+  const owner = await withSettings(c.env, OWNER);
+  return c.json({ name: p.name, owner_name: owner.OWNER_NAME ?? null });
+});
+
+/**
+ * Signs in with Apple's identity token and returns a session token. The first time, the
+ * request carries an invite code, which ties the Apple ID to the person it was made for.
+ */
+app.post("/api/auth/apple", async (c) => {
+  const b = await c.req.json<{ identity_token?: unknown; nonce?: unknown; code?: unknown; label?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  if (typeof b.identity_token !== "string" || typeof b.nonce !== "string") return c.json({ error: "Expected identity_token and nonce." }, 400);
+  const audiences = (c.env.APPLE_AUDIENCE ?? DEFAULT_AUDIENCE).split(",").map((s) => s.trim()).filter(Boolean);
+  let sub: string;
+  try {
+    sub = (await verifyAppleToken(b.identity_token, b.nonce, audiences)).sub;
+  } catch (e) {
+    if (!(e instanceof AppleError)) throw e;
+    console.warn("apple sign-in", e.message);
+    return c.json({ error: "Sign in with Apple didn't work. Try again." }, 401);
+  }
+  const code = typeof b.code === "string" ? b.code.trim() : "";
+  const expired = () => c.json({ error: "This invite has expired or been used. Ask for a new one." }, 403);
+  let person = await personByAppleSub(c.env.DB, sub);
+  const invited = code ? await inviteInfo(c.env.DB, code) : null;
+  if (invited) {
+    // The invite says who this Apple ID is now: a first sign-in, or someone moving to a new Apple ID.
+    if (person?.id !== invited.id) {
+      try {
+        await linkApple(c.env.DB, invited.id, sub);
+      } catch (e) {
+        if (e instanceof PeopleError) return c.json({ error: e.message }, 409);
+        throw e;
+      }
+    }
+    if ((await redeemInvite(c.env.DB, code)) !== invited.id) return expired();
+    person = { ...invited, apple_sub: sub };
+  } else if (code && (!person || person.disabled_at)) {
+    // A used invite is fine for someone already in (they opened the link again).
+    return expired();
+  }
+  if (!person) return c.json({ error: "Ask the server's owner for an invite." }, 403);
+  if (person.disabled_at) return c.json({ error: "You've been removed from this server." }, 403);
+  const token = await startSession(c.env.DB, person.id, typeof b.label === "string" ? b.label : null);
+  return c.json({ token, id: person.id, name: person.name, is_owner: !!person.is_owner });
 });
 
 /**

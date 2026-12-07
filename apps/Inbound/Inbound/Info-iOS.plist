@@ -6,6 +6,18 @@
 	<array>
 		<string>dev.linger.inbound.refresh</string>
 	</array>
+	<!-- inbound://join?… invite links (widget taps use inbound:// too). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.linger.inbound</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>inbound</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

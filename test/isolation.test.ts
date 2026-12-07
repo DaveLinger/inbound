@@ -111,6 +111,8 @@ const CASES: Record<string, Case> = {
   "POST /logout": {},
   "POST /api/gmail": { body: eml("1Z999AA10000000001"), headers: { "x-inbound-key": "2.wrong" } },
   "GET /": { ownerOnly: true },
+  "GET /api/auth/invite": {},
+  "POST /api/auth/apple": { body: { identity_token: "not.a.token", nonce: "n" } },
   "GET /api/me": {},
   "POST /api/auth/token": { body: { label: "test" } },
   "GET /api/auth/sessions": {},

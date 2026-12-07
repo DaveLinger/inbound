@@ -43,10 +43,16 @@ struct RootView: View {
                 #endif
             }
         }
-        // A widget tap: inbound://package/<id>.
+        // A widget tap: inbound://package/<id>. An invite: inbound://join?server=…&code=…
         .onOpenURL { url in
-            if url.scheme == "inbound", url.host() == "package" { model.openPackage = url.lastPathComponent }
+            guard url.scheme == "inbound" else { return }
+            if url.host() == "package" { model.openPackage = url.lastPathComponent }
+            if url.host() == "join", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+               let server = items.first(where: { $0.name == "server" })?.value, let code = items.first(where: { $0.name == "code" })?.value {
+                model.pendingJoin = .init(server: server.trimmingCharacters(in: CharacterSet(charactersIn: "/")), code: code)
+            }
         }
+        .sheet(item: Binding(get: { model.pendingJoin }, set: { model.pendingJoin = $0 })) { JoinView(join: $0) }
         .onChange(of: phase) { _, now in
             if now == .active, model.isConfigured {
                 Task {
@@ -271,6 +277,14 @@ struct SettingsView: View {
                     Text("The web address of your Inbound server and its password (the same one the web page asks for).")
                 } else if editing {
                     Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
+                }
+            }
+            // Someone who joined with an invite, signing in on another device.
+            if !full {
+                Section {
+                    AppleSignInButton(server: server.isEmpty ? AppModel.defaultServer : server, code: nil) { error = $0 }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
             }
             if full && model.isConfigured {

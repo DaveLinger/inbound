@@ -37,6 +37,7 @@
 		9C7DDBCE259F4BFB638D16C2 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD5CA19D7B58AD4CC0DB3EC4 /* APIClient.swift */; };
 		A902A49ADFC0D7B68896B2E7 /* PackageDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C77B180FB133DBA10F62D01 /* PackageDetail.swift */; };
 		AB676BD469E0ADB5B40BF135 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA12C61D0910738471C8DDE /* Shared.swift */; };
+		ADD53C930818F2FB16DC83AD /* AppleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 788EF23FC0EA702D7E12C60B /* AppleSignIn.swift */; };
 		AEA7116B17D2C1B1009D5F3D /* HomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B77BAD31503BC877BB700193 /* HomeViews.swift */; };
 		B1EFE5A1F18A09E990083656 /* Days.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873F9801E47A40792695296C /* Days.swift */; };
 		B1F6E158EADD2F604952008D /* InboundWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6038A9FD40C1FA2A73004873 /* InboundWidgets.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -101,6 +102,7 @@
 		6038A9FD40C1FA2A73004873 /* InboundWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = InboundWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		703F3A6B955AB3043B9AB7B1 /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
 		752223AD553F310BCE865295 /* NotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettings.swift; sourceTree = "<group>"; };
+		788EF23FC0EA702D7E12C60B /* AppleSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignIn.swift; sourceTree = "<group>"; };
 		855786A7DAC8848DAB1ADB81 /* ServerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSettings.swift; sourceTree = "<group>"; };
 		861CFAC51D05807D73B816F9 /* PackageIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageIntent.swift; sourceTree = "<group>"; };
 		873F9801E47A40792695296C /* Days.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Days.swift; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 			isa = PBXGroup;
 			children = (
 				FD5CA19D7B58AD4CC0DB3EC4 /* APIClient.swift */,
+				788EF23FC0EA702D7E12C60B /* AppleSignIn.swift */,
 				19A4209890D6454F0E17EB6F /* AppModel.swift */,
 				C910061BAA8C8993351E8B9B /* Assets.xcassets */,
 				B5A7C6165BFFCACBC50EE91D /* Clipboard.swift */,
@@ -377,6 +380,7 @@
 				7E3A387C1D491C7E4D50380A /* AmazonParse.swift in Sources */,
 				87290797E9995AF0377DE150 /* AmazonWeb.swift in Sources */,
 				9566D53E039E6BF14EDB9929 /* AppModel.swift in Sources */,
+				ADD53C930818F2FB16DC83AD /* AppleSignIn.swift in Sources */,
 				3C36CE9A773C49FBE223C552 /* Brand.swift in Sources */,
 				4EC5C3E0FDDE7398047ABF1E /* CarrierWeb.swift in Sources */,
 				97108D1B727DD6EAB0424BAD /* Clipboard.swift in Sources */,
@@ -501,6 +505,7 @@
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_FILE[sdk=iphone*]" = "Inbound/Info-iOS.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Inbound/Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Inbound;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -687,6 +692,7 @@
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_FILE[sdk=iphone*]" = "Inbound/Info-iOS.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Inbound/Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Inbound;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
