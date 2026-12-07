@@ -30,7 +30,8 @@ test("pickup wording: waiting, collected, and look-alikes", () => {
   for (const t of ["Available for Pickup", "Delivered to UPS Access Point™", "UPS Access Point™ possession", "Held for Customer Pickup",
     "Ready for pickup at FedEx OnSite", "Awaiting customer pickup", "Delivered to parcel locker"]) assert.ok(isWaiting(t), t);
   for (const t of ["Picked up", "Picked Up by UPS", "The package will be delivered to the recipient's preferred UPS Access Point™ location.",
-    "Out for delivery", "Delivered", "Delivered, Front Door/Porch"]) assert.ok(!isWaiting(t), t);
+    "Out for delivery", "Delivered", "Delivered, Front Door/Porch", "Arrived at FedEx location", "Departed FedEx location"]) assert.ok(!isWaiting(t), t);
+  assert.ok(isWaiting("At FedEx location"));
   assert.ok(isCollected("Picked up by customer"));
   assert.ok(!isCollected("Picked up"));
 });

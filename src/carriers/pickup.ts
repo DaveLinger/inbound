@@ -12,7 +12,8 @@ const WAITING = new RegExp(
     String.raw`delivered to (an? |the )?(ups |fedex )?(access point|pickup (point|location)|parcel ?locker|locker)`,
     String.raw`access point\W*possession`,
     String.raw`held (at|for) (the )?(ups |fedex )?(access point|location|post office|retail|customer pick ?up|pick ?up)`,
-    String.raw`(at|in) (a |the )?(fedex|ups) (location|office|store|retail)( for pick ?up)?$`,
+    // Only the whole phrase: "Arrived at FedEx location" is FedEx's ordinary hub scan.
+    String.raw`^(at|in) (a |the )?(fedex|ups) (location|office|store|retail)( for pick ?up)?$`,
     String.raw`(at|in) (a |the )?(pickup point|parcel locker|post office box lobby|locker)`,
   ].join("|"),
   "i",
