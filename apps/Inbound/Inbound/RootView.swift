@@ -287,8 +287,6 @@ struct SettingsView: View {
                     Text(error).foregroundStyle(.red)
                 } else if saved {
                     Text("Connected.").foregroundStyle(.secondary)
-                } else if !model.hasPassword {
-                    Text("The web address of your Inbound server and its password (the same one the web page asks for).")
                 } else if editing {
                     Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
                 }

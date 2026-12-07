@@ -62,13 +62,13 @@ struct JoinView: View {
     @State private var invite: Invite?
     @State private var error: String?
 
-    struct Invite: Decodable { var name: String; var ownerName: String? }
+    struct Invite: Decodable { var name: String }
 
     var body: some View {
         VStack(spacing: 20) {
             Wordmark(size: 34)
-            if let invite {
-                Text("\(invite.ownerName ?? "The owner") runs this server and can see your packages.")
+            if invite != nil {
+                Text("The operator of this server may be able to view your packages for bug tracking and statistical purposes.")
                     .multilineTextAlignment(.center)
                 Text(host).foregroundStyle(.secondary)
                 AppleSignInButton(server: join.server, code: join.code) { error = $0 }
