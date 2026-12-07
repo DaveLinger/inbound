@@ -26,6 +26,8 @@ final class AppModel {
     var loading = false
     var lastError: String?
     var lastLoaded: Date?
+    /// Set by the empty list's button: Settings opens at the forwarding address.
+    var jumpToForwarding = false
     var showingAdd = false
     /// A package a widget was tapped for; the Packages screen opens it.
     var openPackage: String?

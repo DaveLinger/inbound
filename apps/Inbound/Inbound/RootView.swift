@@ -118,6 +118,7 @@ struct MainTabs: View {
         .onChange(of: model.showingAdd) { if model.showingAdd && tab == "outgoing" { tab = "packages" } }
         .onChange(of: separate) { if !separate && tab == "outgoing" { tab = "packages" } }
         #if os(iOS)
+        .onChange(of: model.jumpToForwarding) { if model.jumpToForwarding { tab = "settings" } }
         .alert("Add the tracking number you copied?", isPresented: Binding(get: { model.clipboardOffer != nil }, set: { if !$0 { model.clipboardOffer = nil } })) {
             Button("Add") {
                 tab = "packages"
@@ -245,6 +246,7 @@ struct SettingsView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
+    @State private var appleError: String?
     @State private var saved = false
     @State private var showPeople = false
     @State private var showSignIns = false
@@ -254,7 +256,39 @@ struct SettingsView: View {
     private var isOwner: Bool { model.me?.isOwner ?? true }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .onAppear { jump(proxy) }
+                .onChange(of: model.jumpToForwarding) { jump(proxy) }
+                .onChange(of: model.settings != nil) { jump(proxy) }
+        }
+    }
+
+    /// The empty list's "Show my forwarding address": scroll to it once it has loaded.
+    private func jump(_ proxy: ScrollViewProxy) {
+        guard full, model.jumpToForwarding, model.settings != nil || model.status?.ingestAddress != nil else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            withAnimation { proxy.scrollTo("shipping", anchor: .top) }
+            model.jumpToForwarding = false
+        }
+    }
+
+    private var form: some View {
         Form {
+            // The sign-in screen: two ways in. Someone invited to a server signs in with Apple;
+            // someone running their own server enters its address and password.
+            if !full {
+                Section {
+                    AppleSignInButton(server: server.isEmpty ? AppModel.defaultServer : server, code: nil) { appleError = $0 }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text("Invited to someone's server")
+                } footer: {
+                    if let appleError { Text(appleError).foregroundStyle(.red) }
+                }
+            }
             if tokenAccount {
                 Section("Inbound server") {
                     LabeledContent("Server", value: URL(string: model.serverURL)?.host() ?? model.serverURL)
@@ -281,7 +315,7 @@ struct SettingsView: View {
                 }
                 accountButton
             } header: {
-                Text("Inbound server")
+                Text(full ? "Inbound server" : "Running your own server")
             } footer: {
                 if let error {
                     Text(error).foregroundStyle(.red)
@@ -291,14 +325,6 @@ struct SettingsView: View {
                     Text(password.isEmpty ? "Enter the password to connect to this server." : "Connects with the new details and saves them in the Keychain.")
                 }
             }
-            }
-            // Someone who joined with an invite, signing in on another device.
-            if !full {
-                Section {
-                    AppleSignInButton(server: server.isEmpty ? AppModel.defaultServer : server, code: nil) { error = $0 }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
             }
             if full && model.isConfigured {
                 if isOwner, let update = model.serverUpdate { ServerUpdateSection(update: update) }
@@ -416,6 +442,7 @@ struct SettingsView: View {
             } header: {
                 Text("Shipping emails")
             }
+            .id("shipping")
         } else if let addr = model.status?.ingestAddress {
             // An older server: what it has, read-only.
             Section {
@@ -428,6 +455,7 @@ struct SettingsView: View {
             } header: {
                 Text("Shipping emails")
             }
+            .id("shipping")
         }
     }
 

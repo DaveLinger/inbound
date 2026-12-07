@@ -66,8 +66,18 @@ struct PackagesList: View {
             .listStyle(.plain)
             .overlay {
                 if rows.isEmpty && model.lastLoaded != nil {
-                    ContentUnavailableView(filter == "outbound" ? "Nothing going out" : "Nothing on the way", systemImage: filter == "outbound" ? "paperplane" : "shippingbox",
-                                           description: Text(filter == "outbound" ? "Labels you buy and packages you send show up here." : "Packages from your emails show up here."))
+                    if filter == "outbound" {
+                        ContentUnavailableView("Nothing going out", systemImage: "paperplane",
+                                               description: Text("Labels you buy and packages you send show up here."))
+                    } else {
+                        ContentUnavailableView {
+                            Label("Nothing on the way", systemImage: "shippingbox")
+                        } description: {
+                            Text("Set up an email filter that forwards your order and shipping emails to your Inbound address, and they'll show up here.")
+                        } actions: {
+                            ForwardingAddressButton()
+                        }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { ErrorBanner() }
@@ -399,3 +409,21 @@ private struct MacTitle: ViewModifier {
     }
 }
 #endif
+
+/// Opens Settings at the forwarding address.
+struct ForwardingAddressButton: View {
+    @Environment(AppModel.self) private var model
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
+
+    var body: some View {
+        Button("Show my forwarding address") {
+            model.jumpToForwarding = true
+            #if os(macOS)
+            openSettings()
+            #endif
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
