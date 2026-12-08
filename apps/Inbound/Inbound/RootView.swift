@@ -208,33 +208,8 @@ struct MacRoot: View {
 }
 #endif
 
-struct SignInView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Wordmark(size: 34)
-            if model.isConfigured, model.cantReach {
-                Label("Couldn't reach \(model.serverURL): \(model.lastError ?? "")", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-                Button("Try again") { Task { await model.load() } }
-                    .disabled(model.loading)
-            } else {
-                Text("Sign in to your Inbound server to see your packages.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            SettingsView(full: false)
-                .frame(maxWidth: 420)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 struct SettingsView: View {
-    /// false on the sign-in screen: just the server address and password.
+    /// false on the sign-in screen's "my server" step: just the server address and password.
     var full = true
     @Environment(AppModel.self) private var model
     @Environment(AmazonChecker.self) private var amazon
@@ -248,7 +223,6 @@ struct SettingsView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
-    @State private var appleError: String?
     @State private var saved = false
     @State private var showPeople = false
     @State private var showSignIns = false
@@ -278,19 +252,6 @@ struct SettingsView: View {
 
     private var form: some View {
         Form {
-            // The sign-in screen: two ways in. Someone invited to a server signs in with Apple;
-            // someone running their own server enters its address and password.
-            if !full {
-                Section {
-                    AppleSignInButton(server: server.isEmpty ? AppModel.defaultServer : server, code: nil) { appleError = $0 }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                } header: {
-                    Text("Invited to someone's server")
-                } footer: {
-                    if let appleError { Text(appleError).foregroundStyle(.red) }
-                }
-            }
             if tokenAccount {
                 Section("Inbound server") {
                     LabeledContent("Server", value: URL(string: model.serverURL)?.host() ?? model.serverURL)
@@ -317,7 +278,7 @@ struct SettingsView: View {
                 }
                 accountButton
             } header: {
-                Text(full ? "Inbound server" : "Running your own server")
+                Text(full ? "Inbound server" : "Your server")
             } footer: {
                 if let error {
                     Text(error).foregroundStyle(.red)

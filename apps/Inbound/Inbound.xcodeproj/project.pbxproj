@@ -47,6 +47,7 @@
 		B1EFE5A1F18A09E990083656 /* Days.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873F9801E47A40792695296C /* Days.swift */; };
 		B1F6E158EADD2F604952008D /* InboundWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6038A9FD40C1FA2A73004873 /* InboundWidgets.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B589C98698DE4B352E099098 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9EB059DBBED8B565D710435 /* Intents.swift */; };
+		B79ED9E5DAC762D0261317A6 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75FE8293AE4D026B91AE10F /* SignIn.swift */; };
 		BAA3C20BDC0B3D9652B65D9A /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCB7C3F68DA3395343D28AC /* RootView.swift */; };
 		C14536F6C7D33F10126C8F46 /* LockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3968587FABEBD2339D11531 /* LockViews.swift */; };
 		C55BEC8820EF3E25307567C5 /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEA12C61D0910738471C8DDE /* Shared.swift */; };
@@ -121,6 +122,7 @@
 		A3968587FABEBD2339D11531 /* LockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockViews.swift; sourceTree = "<group>"; };
 		A49F2D90C4751E30FCB42932 /* AmazonChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonChecker.swift; sourceTree = "<group>"; };
 		A6BC1EB8B1CF31D20C10E6A1 /* AmazonWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmazonWeb.swift; sourceTree = "<group>"; };
+		A75FE8293AE4D026B91AE10F /* SignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
 		ADCB7C3F68DA3395343D28AC /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		B5A7C6165BFFCACBC50EE91D /* Clipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clipboard.swift; sourceTree = "<group>"; };
 		B6C3504E65B0D04A237E6E0B /* InboundApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboundApp.swift; sourceTree = "<group>"; };
@@ -229,6 +231,7 @@
 				ADCB7C3F68DA3395343D28AC /* RootView.swift */,
 				855786A7DAC8848DAB1ADB81 /* ServerSettings.swift */,
 				CEA12C61D0910738471C8DDE /* Shared.swift */,
+				A75FE8293AE4D026B91AE10F /* SignIn.swift */,
 				91639CB379A3821CA8EE307E /* Theme.swift */,
 				32C87F08A543F5F1E873802C /* Amazon */,
 				33DE8D08BEBD86C13F467273 /* Brand */,
@@ -428,6 +431,7 @@
 				BAA3C20BDC0B3D9652B65D9A /* RootView.swift in Sources */,
 				7E9FF53560C6A472DE28E78B /* ServerSettings.swift in Sources */,
 				AB676BD469E0ADB5B40BF135 /* Shared.swift in Sources */,
+				B79ED9E5DAC762D0261317A6 /* SignIn.swift in Sources */,
 				7894359458B07AFDF03B0969 /* Sweetheart.swift in Sources */,
 				7034F2688C5409049CA82198 /* Theme.swift in Sources */,
 			);
