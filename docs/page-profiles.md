@@ -174,6 +174,63 @@ The notification opens **Settings → Page reading** (owner only, in the apps an
 
 The web page shows the same section, so the operator can review from a computer.
 
+## Old apps, old servers
+
+Self-hosted servers update themselves daily, and people update their apps whenever they like, so
+every mix has to keep working while it lasts. That includes one person with two devices on
+different app versions.
+
+### The server says what it can do
+
+`GET /api/status` gains `features: ["pages"]` (later `"page-samples"`), next to the
+`server_version` it already reports. The app goes by the feature list, not the number, so a
+feature can't be assumed just because a server is newer. `server_version` goes up by one when
+phase 1 ships, as usual, so the apps say **Server update available**.
+
+### New server, old app
+
+Everything the app uses today stays, behaving as it does now: `/api/client/web/queue`,
+`/api/shipments/:id/web-read`, `/api/client/amazon/queue`, `/api/client/amazon/state` and
+`/api/shipments/:id/client-update`, with Amazon still arriving as parsed fields.
+
+- The old and new queues share one claim, so an old Mac and a new iPhone on the same account
+  never read the same package at once.
+- Silent pushes keep today's payload (`wake: "web" | "amazon"`, `amazon: 1`), which both old and
+  new apps understand.
+- Verdicts apply to old routes as far as they can: carrier pages arrive as raw strings, so they
+  get the full checks; Amazon's parsed fields get the checks that still make sense (no items, a
+  bad number). Old apps can't send samples, so only new apps' reads feed Sonnet. An old-app
+  failure still counts toward the "pages changed" notice.
+- Overrides and new bundled profiles only reach new apps. Carrier wording fixes in `words` reach
+  old apps too, since their carrier pages are interpreted on the server.
+
+### New app, old server
+
+- No `"pages"` in the feature list, or no feature list at all: the app uses its built-in page
+  scripts, today's endpoints, and its own Amazon parsing, exactly as the current build does. So
+  `AmazonParse.swift` stays in the app until old routes go.
+- The app checks the feature list at launch and whenever it reloads settings, so it switches to
+  the new routes as soon as the server updates, without a relaunch.
+- A new route answering 404 (a server rolled back, say) sends the app back to the old routes
+  until the next check.
+
+### Removing the old routes
+
+- The server records, per route, when it was last used (in `client_state`, owner-visible under
+  **Settings → Page reading**), so the operator can see when nothing uses the old routes.
+- After two app releases with the new routes, and when the old routes have gone unused for 30
+  days on Dave's server, a release removes them and raises `minServerVersion` in the app. An app
+  that meets an older server then shows **Update your server**, the notice that already exists.
+- Apps from before then get a 410 from the old routes with the message "Update the Inbound app".
+  Before removing anything, check where those builds show a route's error, so the message is seen
+  rather than failing silently.
+
+### Tests
+
+The Node tests run each old route against the new server, and each new route, with a mixed pair
+of devices on one account. The app gets a switch in Developer mode to force the old routes, so
+the old path stays easy to check by hand.
+
 ## Phases
 
 ### Phase 1: profiles and one pipeline (server, then one app update)
@@ -185,7 +242,7 @@ The web page shows the same section, so the operator can review from a computer.
 - `GET /api/client/profiles`, `GET /api/client/pages/queue`, `POST /api/shipments/:id/page-read`.
 - The app: one generic reader that applies a profile, cached profiles with the built-in ones as
   fallback, and both wake paths (`web`, `amazon`) using the one queue.
-- Today's endpoints stay for older builds.
+- Today's endpoints stay for older builds, and the app keeps its old path for older servers (see *Old apps, old servers*).
 
 ### Phase 2: verdicts and the first notice (server only)
 
