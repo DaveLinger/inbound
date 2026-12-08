@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { detectCarriers, normalizeTrackingNumber, type CarrierId } from "../carriers/index.ts";
-import { passesChecksum } from "../carriers/checksum.ts";
+import { passesChecksum, trackingNumberFor } from "../carriers/checksum.ts";
 import {
   createShipment,
   deleteShipment,
@@ -355,15 +355,17 @@ app.get("/api/detect", (c) => {
 
 app.post("/api/shipments", async (c) => {
   const body = await c.req.json<Record<string, string | undefined>>();
-  const number = body.tracking_number ? normalizeTrackingNumber(body.tracking_number) : undefined;
+  let number = body.tracking_number ? normalizeTrackingNumber(body.tracking_number) : undefined;
   // "other": a carrier Inbound can't track (DHL…). It's kept as entered and followed by hand.
   const other = body.carrier === "other";
   let carrier = other ? undefined : (body.carrier as CarrierId | undefined);
   if (carrier && !CARRIERS.includes(carrier)) return c.json({ error: "unknown carrier" }, 400);
   if (number && !carrier && !other) {
     const candidates = detectCarriers(number);
-    carrier = candidates.find((k) => passesChecksum(k, number)) ?? candidates[0];
+    carrier = candidates.find((k) => passesChecksum(k, number!)) ?? candidates[0];
   }
+  // A scanned label barcode is tracked by the number it carries.
+  if (number && carrier && passesChecksum(carrier, number)) number = trackingNumberFor(carrier, number);
   if (number) {
     const existing = await findByTracking(c.env.DB, c.var.uid, number);
     if (existing) return c.json({ error: `You're already tracking that number as "${existing.title}".`, shipment: existing }, 409);

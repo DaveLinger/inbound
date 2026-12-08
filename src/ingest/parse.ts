@@ -1,6 +1,6 @@
 // Rule-based email parser. Pure functions with no I/O, so they run in Node
 // tests and in the Worker. The Claude fallback (llm.ts) refines its output.
-import { passesChecksum, uspsWithoutRouting } from "../carriers/checksum.ts";
+import { passesChecksum, trackingNumberFor } from "../carriers/checksum.ts";
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
 import type { CarrierId, ShipmentStatus } from "../carriers/types.ts";
 
@@ -125,8 +125,8 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
     // Without a valid check digit, only accept numbers from a carrier's own link.
     const carrier = valid ?? (strong && hint ? hint : undefined);
     if (!carrier) return;
-    // Track the USPS number itself, not the label barcode's "420" + ZIP prefix.
-    if (carrier === "usps") n = uspsWithoutRouting(n) ?? n;
+    // Track the number a label barcode carries, not the barcode (USPS "420" + ZIP, FedEx "96…").
+    n = trackingNumberFor(carrier, n);
     const prev = found.get(n);
     if (!prev || (strong && !prev.strong)) found.set(n, { number: n, carrier, strong });
   };

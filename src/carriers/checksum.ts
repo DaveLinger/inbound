@@ -56,7 +56,12 @@ export function passesChecksum(carrier: CarrierId, n: string): boolean {
       return n.startsWith("1Z") ? validUps1Z(n) : false;
     case "fedex":
       if (n.length === 12) return validFedex12(n);
-      if (n.length === 15 || n.length === 20 || n.length === 22) return validMod10(n);
+      if (n.length === 15) return validMod10(n);
+      // Ground Economy (formerly SmartPost): a USPS package number without its "92" channel, so its
+      // check digit only works with the 92 put back. Any other 20 digits is someone else's number.
+      if (n.length === 20) return /^(6129|7489)/.test(n) && validMod10("92" + n);
+      // A "96" Ground barcode carries the 15-digit tracking number at its end; that's what's checked.
+      if (n.length === 22) return n.startsWith("96") ? validMod10(n.slice(-15)) : validMod10(n);
       if (n.length === 34) return validMod10(n.slice(-12)) || validFedex12(n.slice(-12));
       return false;
     case "usps":
@@ -64,6 +69,20 @@ export function passesChecksum(carrier: CarrierId, n: string): boolean {
       if (n.startsWith("420")) return uspsWithoutRouting(n) !== undefined;
       return validMod10(n);
   }
+}
+
+/**
+ * The number to track, for a number that passed `passesChecksum`: a scanned label barcode becomes
+ * the tracking number it carries (USPS without its "420" + ZIP routing, FedEx's "96" Ground barcode
+ * as its last 15 digits, FedEx's 34-digit barcode as its last 12). Anything else comes back as is.
+ */
+export function trackingNumberFor(carrier: CarrierId, n: string): string {
+  if (carrier === "usps") return uspsWithoutRouting(n) ?? n;
+  if (carrier === "fedex") {
+    if (/^96\d{20}$/.test(n)) return n.slice(-15);
+    if (/^\d{34}$/.test(n) && validFedex12(n.slice(-12))) return n.slice(-12);
+  }
+  return n;
 }
 
 /**

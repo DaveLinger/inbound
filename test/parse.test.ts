@@ -2,7 +2,7 @@
 // formats. Replace or extend with scrubbed real emails as they arrive.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { passesChecksum } from "../src/carriers/checksum.ts";
+import { passesChecksum, trackingNumberFor } from "../src/carriers/checksum.ts";
 import { detectCarriers } from "../src/carriers/detect.ts";
 import { etaFromText, findTrackingNumbers, parseEmail, parseLooseDate, type InboundEmail } from "../src/ingest/parse.ts";
 import { nextPollDelay } from "../src/worker/cadence.ts";
@@ -321,7 +321,7 @@ test("FedEx: the Tracking ID, not a Department number that passes a check digit"
     " Service", " FedEx Home Delivery", " Reference", " 0043101141", " Department number", " 00000000002026007131",
     " Purchase order number", " DT802902",
   ].join("\n");
-  assert.ok(passesChecksum("fedex", "00000000002026007131")); // the trap
+  assert.ok(!passesChecksum("fedex", "00000000002026007131")); // the trap: no longer passes as FedEx
   const withSubject = parseEmail(email({
     fromAddress: "TrackingUpdates@fedex.com", fromName: "FedEx Delivery Manager",
     subject: "Your shipment is on the way 327439719584", text,
@@ -339,4 +339,30 @@ test("tracking site links: tracking_numbers=, and the USPS 420+ZIP label prefix"
     const link = `https://shop.narvar.com/shop/tracking/USPS?tracking_numbers=${prefix}${n}&origin_country=US`;
     assert.deepEqual(findTrackingNumbers(`Track it now <${link}>`, ""), [{ number: n, carrier: "usps", strong: true }], prefix);
   }
+});
+
+// Check digits for the shapes Peek's carrier notes spell out. Made-up numbers with computed check digits.
+test("FedEx Ground Economy: 20 digits starting 6129/7489, checked with the USPS 92 put back", () => {
+  assert.ok(passesChecksum("fedex", "61290000000000123454"));
+  assert.ok(!passesChecksum("fedex", "61290000000000123455"));
+  assert.ok(!passesChecksum("fedex", "00000000002026007131"), "any other 20 digits isn't FedEx's");
+});
+
+test("FedEx 96 Ground barcode: checked and tracked by its last 15 digits", () => {
+  assert.ok(passesChecksum("fedex", "9612019123456789012343"));
+  assert.ok(!passesChecksum("fedex", "9612019123456789012344"));
+  assert.equal(trackingNumberFor("fedex", "9612019123456789012343"), "123456789012343");
+  assert.equal(trackingNumberFor("fedex", "1000000000000000000000123456789012"), "123456789012");
+  assert.deepEqual(findTrackingNumbers("Tracking number 9612019123456789012343", "").map((c) => [c.carrier, c.number]), [["fedex", "123456789012343"]]);
+});
+
+test("USPS 26-digit IMpb is recognised", () => {
+  assert.deepEqual(detectCarriers("92055000000000000012345671"), ["usps"]);
+  assert.ok(passesChecksum("usps", "92055000000000000012345671"));
+  assert.ok(!passesChecksum("usps", "92055000000000000012345672"));
+});
+
+test("UPS: no K before ten digits", () => {
+  assert.deepEqual(detectCarriers("K1234567890"), []);
+  assert.deepEqual(detectCarriers("T1234567890"), ["ups"]);
 });

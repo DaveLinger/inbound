@@ -2,7 +2,7 @@
 // Pure, so Node tests can run it. The server only ever receives these parsed fields: never page
 // HTML, cookies or anything else from the app's browser session.
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
-import { passesChecksum } from "../carriers/checksum.ts";
+import { passesChecksum, trackingNumberFor } from "../carriers/checksum.ts";
 import type { CarrierId, ShipmentStatus } from "../carriers/types.ts";
 
 export const CLIENT_SOURCES = ["amazon"] as const;
@@ -126,7 +126,7 @@ export function parseClientUpdate(body: unknown): { update: ClientUpdate } | { e
     if (want !== undefined && !CARRIERS.includes(want)) errors.push(`carrier must be one of ${CARRIERS.join(", ")}`);
     const carrier = (want && CARRIERS.includes(want) ? [want] : detectCarriers(n)).find((c) => passesChecksum(c, n));
     if (!n || !carrier) errors.push("tracking_number isn't a valid UPS, FedEx or USPS number");
-    else { u.trackingNumber = n; u.carrier = carrier; }
+    else { u.trackingNumber = trackingNumberFor(carrier, n); u.carrier = carrier; }
   }
 
   if (b.track_url !== undefined && b.track_url !== null) {
