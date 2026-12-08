@@ -167,6 +167,8 @@ struct ServerStatus: Codable {
     }
     /// Missing on servers from before push.
     var push: PushInfo?
+    /// What this server can do beyond the basics ("pages": page profiles). Missing on older servers.
+    var features: [String]?
     /// What the server has spent on Claude. Missing on servers from before it kept count.
     struct AISpend: Codable {
         var todayUsd: Double

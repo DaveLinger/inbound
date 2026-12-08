@@ -1,4 +1,4 @@
 {
-  "version": 1,
+  "version": 2,
   "about": "Raise by one whenever a server change is worth redeploying. Each server reports the number it was built with, and the apps compare it with this file on GitHub to tell people an update is waiting."
 }

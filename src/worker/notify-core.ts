@@ -149,7 +149,7 @@ export function inQuietHours(p: DevicePrefs, now = new Date()): boolean {
   return start < end ? m >= start && m < end : m >= start || m < end;
 }
 
-function safeZone(tz: string): string {
+export function safeZone(tz: string): string {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
     return tz;

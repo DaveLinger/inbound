@@ -44,7 +44,7 @@ export async function notifyChanges(env: Env): Promise<{ events: number; sent: n
        FROM shipments WHERE /* all users */ archived_at IS NULL AND user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)`,
     ).all<ShipmentLike & { user_id: number }>(),
     db.prepare("SELECT /* all users */ user_id, key, status, eta_date FROM notify_state").all<Seen & { user_id: number; key: string }>(),
-    db.prepare("SELECT /* all users */ user_id, key, value, detail FROM client_state").all<{ user_id: number; key: string; value: string; detail: string | null }>(),
+    db.prepare("SELECT /* all users */ user_id, key, value, detail FROM client_state WHERE key NOT LIKE 'route:%'").all<{ user_id: number; key: string; value: string; detail: string | null }>(),
   ]);
   const prev = new Map(seen.map((r) => [`${r.user_id}|${r.key}`, r]));
   const events: { uid: number; e: NotifyEvent }[] = [];

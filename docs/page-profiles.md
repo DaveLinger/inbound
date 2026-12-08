@@ -233,15 +233,21 @@ the old path stays easy to check by hand.
 
 ## Phases
 
-### Phase 1: profiles and one pipeline (server, then one app update)
+### Phase 1: profiles and one pipeline (server, then one app update) — built 2026-12-08
 
 - Profile format and the bundled profiles, written from today's page scripts: amazon-order,
-  amazon-tracker, usps, ups, fedex. Node tests run each against saved fixture pages (made-up
-  data only: no real numbers, addresses or names in the repo).
-- Amazon interpreting moves from `AmazonParse.swift` to the server, behind the same tests.
-- `GET /api/client/profiles`, `GET /api/client/pages/queue`, `POST /api/shipments/:id/page-read`.
-- The app: one generic reader that applies a profile, cached profiles with the built-in ones as
-  fallback, and both wake paths (`web`, `amazon`) using the one queue.
+  amazon-tracker, usps, ups, fedex (`src/pages/profiles.ts`). The app's `PageReaderTests` run
+  the real reader on made-up pages with them; a Node test keeps the app's copy
+  (`InboundTests/profiles.json`) in step.
+- Amazon interpreting moves from `AmazonParse.swift` to the server (`src/pages/read.ts`), behind
+  the same tests.
+- `GET /api/client/profiles` (ETag), `GET /api/client/pages/queue` (`amazon=1`, `carriers=0`),
+  `POST /api/shipments/:id/page-read`; `features: ["pages"]` in the status.
+- The app: one generic reader that applies a profile (`Web/PageReader.swift`), profiles cached
+  and refreshed about daily. With no profiles, or a server without `pages` (or one that answers
+  the page routes with 404), it falls back to its old built-in scripts and the old routes, not to
+  built-in profiles. Both wake paths (`web`, `amazon`) go through the same checkers, so they use
+  the new path whenever the server has it.
 - Today's endpoints stay for older builds, and the app keeps its old path for older servers (see *Old apps, old servers*).
 
 ### Phase 2: verdicts and the first notice (server only)

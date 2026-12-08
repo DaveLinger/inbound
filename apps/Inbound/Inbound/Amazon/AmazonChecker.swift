@@ -71,6 +71,17 @@ final class AmazonChecker {
         defer { ProcessInfo.processInfo.endActivity(activity) }
         #endif
 
+        await model.loadFeaturesIfNeeded()
+        if model.usesPages, await PageRunner.run(model, kind: .amazon, limit: limit, deadline: deadline,
+                                                  load: { try await self.reader.load($0) },
+                                                  pause: { Self.pause },
+                                                  note: { self.note($0.title, $0.result, ok: $0.ok, url: $0.url) },
+                                                  signedOut: { self.hasSession = false }) != nil {
+            await model.load()
+            await model.loadStatus()
+            return
+        }
+
         let queue: AmazonQueue
         do { queue = try await model.amazonQueue() } catch { note("Queue", error.localizedDescription, ok: false); return }
         let items = queue.items.prefix(limit)

@@ -91,6 +91,15 @@ final class CarrierWebChecker {
         defer { ProcessInfo.processInfo.endActivity(activity) }
         #endif
 
+        await model.loadFeaturesIfNeeded()
+        if model.usesPages, let n = await PageRunner.run(model, kind: .carrier, limit: limit, deadline: deadline,
+                                                         load: { try await self.reader.load($0) },
+                                                         pause: { deadline == nil ? .seconds(Double.random(in: 6...15)) : .seconds(Double.random(in: 2...4)) },
+                                                         note: { self.note($0.title, $0.result, ok: $0.ok) }) {
+            if n > 0 { await model.load() }
+            return n
+        }
+
         let queue: WebQueue
         do { queue = try await model.webQueue() } catch { note("Queue", error.localizedDescription, ok: false); return 0 }
         if queue.pausedUntil != nil { note("Carrier sites", "Paused after a robot check", ok: false); return 0 }
@@ -194,11 +203,7 @@ final class CarrierWebReader: NSObject, WKNavigationDelegate {
     /// up to about 16 seconds until the scan rows appear, or a robot check or "not found" page is
     /// clearly what's there.
     func read(_ url: URL) async throws -> Data {
-        webView.stopLoading()
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            loaded = c
-            webView.load(URLRequest(url: url, timeoutInterval: 30))
-        }
+        try await load(url)
         var last: String?
         for attempt in 0..<20 {
             try await Task.sleep(for: .milliseconds(attempt == 0 ? 1200 : 800))
@@ -208,6 +213,17 @@ final class CarrierWebReader: NSObject, WKNavigationDelegate {
         }
         guard let last, let data = last.data(using: .utf8) else { throw APIError(message: "The page didn't load") }
         return data
+    }
+
+    /// Loads `url` and waits for it to finish loading. The page reader (profiles) reads it after.
+    @discardableResult
+    func load(_ url: URL) async throws -> WKWebView {
+        webView.stopLoading()
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            loaded = c
+            webView.load(URLRequest(url: url, timeoutInterval: 30))
+        }
+        return webView
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

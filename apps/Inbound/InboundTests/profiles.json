@@ -1,0 +1,279 @@
+{
+ "profiles": [
+  {
+   "id": "amazon-tracker",
+   "version": 1,
+   "parser": "amazon",
+   "match": {
+    "host": "amazon.com",
+    "path": "/progress-tracker/"
+   },
+   "walls": [
+    {
+     "kind": "challenge",
+     "url": "/errors/validatecaptcha|/ap/cvf|/ap/challenge",
+     "flags": "i"
+    },
+    {
+     "kind": "signed_out",
+     "url": "/ap/signin|/ap/mfa",
+     "flags": "i"
+    },
+    {
+     "kind": "challenge",
+     "text": "enter the characters you see below|solve this puzzle|verify it.s you[\\s\\S]{0,400}puzzle",
+     "flags": "i"
+    }
+   ],
+   "fields": {
+    "primary": [
+     "#primaryStatus",
+     "[data-testid=\"primary-status\"]",
+     ".pt-promise-main-slot",
+     ".milestone-primaryMessage",
+     ".pt-status-main",
+     "#shipment-top-row h1"
+    ],
+    "secondary": [
+     "#secondaryStatus",
+     "[data-testid=\"secondary-status\"]",
+     ".pt-promise-details-slot",
+     ".milestone-secondaryMessage"
+    ],
+    "statusLine": {
+     "lineMatch": "^(Arriving|Now arriving|Now expected|Expected|Delivered|Out for delivery|Shipped|Ordered|Not yet shipped|Preparing for shipment|Delayed|Running late|Delivery attempted|Undeliverable|Package was damaged|In transit)\\b",
+     "flags": "i",
+     "maxLen": 80
+    },
+    "handoff": {
+     "match": "tracking (?:id|number)\\s*:?\\s*[A-Z0-9]{8,34}",
+     "flags": "i",
+     "before": 200
+    }
+   },
+   "rows": {
+    "sel": ".tracking-event-date-header, [data-testid=\"tracking-event-date-header\"], .tracking-event-row, [data-testid=\"tracking-event-row\"]",
+    "header": ".tracking-event-date-header, [data-testid=\"tracking-event-date-header\"]",
+    "headerField": "day",
+    "fields": {
+     "time": ".tracking-event-time, [data-testid=\"tracking-event-time\"]",
+     "message": ".tracking-event-message, [data-testid=\"tracking-event-message\"]",
+     "location": ".tracking-event-location, [data-testid=\"tracking-event-location\"]"
+    }
+   },
+   "items": {
+    "links": "a[href*=\"/dp/\"], a[href*=\"/gp/product/\"]",
+    "asin": "/(?:dp|gp/product)/([A-Z0-9]{10})",
+    "within": "[data-component=\"purchasedItems\"]",
+    "skipAncestors": "rhf|recommend|carousel|similar|sims|p13n|buy-?again|sponsored|ad-feedback|ad-placement|\\bape[-_]|safeframe",
+    "skipHref": "sspa|pd_rd|pf_rd|ref_?=(?:pd_|sims|rhf|psdc)",
+    "skipName": "^(sponsored|advertisement|ad\\b)",
+    "skipClosest": "[aria-label^=\"Sponsored\" i], [data-ad-placement], [class*=\"ad-feedback\"]"
+   },
+   "ready": {
+    "rows": true,
+    "fields": [
+     "primary"
+    ]
+   }
+  },
+  {
+   "id": "amazon-order",
+   "version": 1,
+   "parser": "amazon",
+   "match": {
+    "host": "amazon.com"
+   },
+   "walls": [
+    {
+     "kind": "challenge",
+     "url": "/errors/validatecaptcha|/ap/cvf|/ap/challenge",
+     "flags": "i"
+    },
+    {
+     "kind": "signed_out",
+     "url": "/ap/signin|/ap/mfa",
+     "flags": "i"
+    },
+    {
+     "kind": "challenge",
+     "text": "enter the characters you see below|solve this puzzle|verify it.s you[\\s\\S]{0,400}puzzle",
+     "flags": "i"
+    }
+   ],
+   "fields": {
+    "primary": [
+     "#primaryStatus",
+     "[data-testid=\"primary-status\"]",
+     ".pt-promise-main-slot",
+     ".milestone-primaryMessage",
+     ".pt-status-main",
+     "#shipment-top-row h1"
+    ],
+    "secondary": [
+     "#secondaryStatus",
+     "[data-testid=\"secondary-status\"]",
+     ".pt-promise-details-slot",
+     ".milestone-secondaryMessage"
+    ],
+    "statusLine": {
+     "lineMatch": "^(Arriving|Now arriving|Now expected|Expected|Delivered|Out for delivery|Shipped|Ordered|Not yet shipped|Preparing for shipment|Delayed|Running late|Delivery attempted|Undeliverable|Package was damaged|In transit)\\b",
+     "flags": "i",
+     "maxLen": 80
+    },
+    "handoff": {
+     "match": "tracking (?:id|number)\\s*:?\\s*[A-Z0-9]{8,34}",
+     "flags": "i",
+     "before": 200
+    }
+   },
+   "rows": {
+    "sel": ".tracking-event-date-header, [data-testid=\"tracking-event-date-header\"], .tracking-event-row, [data-testid=\"tracking-event-row\"]",
+    "header": ".tracking-event-date-header, [data-testid=\"tracking-event-date-header\"]",
+    "headerField": "day",
+    "fields": {
+     "time": ".tracking-event-time, [data-testid=\"tracking-event-time\"]",
+     "message": ".tracking-event-message, [data-testid=\"tracking-event-message\"]",
+     "location": ".tracking-event-location, [data-testid=\"tracking-event-location\"]"
+    }
+   },
+   "items": {
+    "links": "a[href*=\"/dp/\"], a[href*=\"/gp/product/\"]",
+    "asin": "/(?:dp|gp/product)/([A-Z0-9]{10})",
+    "within": "[data-component=\"purchasedItems\"]",
+    "skipAncestors": "rhf|recommend|carousel|similar|sims|p13n|buy-?again|sponsored|ad-feedback|ad-placement|\\bape[-_]|safeframe",
+    "skipHref": "sspa|pd_rd|pf_rd|ref_?=(?:pd_|sims|rhf|psdc)",
+    "skipName": "^(sponsored|advertisement|ad\\b)",
+    "skipClosest": "[aria-label^=\"Sponsored\" i], [data-ad-placement], [class*=\"ad-feedback\"]"
+   },
+   "links": {
+    "trackLink": "a[href*=\"progress-tracker/package\"]"
+   },
+   "ready": {
+    "rows": true,
+    "fields": [
+     "primary"
+    ]
+   },
+   "follow": "trackLink"
+  },
+  {
+   "id": "usps",
+   "version": 1,
+   "parser": "usps",
+   "match": {
+    "host": "usps.com"
+   },
+   "rows": {
+    "sel": ".tb-step",
+    "not": ".toggle-history-container",
+    "fields": {
+     "status": ".tb-status",
+     "detail": ".tb-status-detail",
+     "location": ".tb-location",
+     "date": ".tb-date"
+    }
+   },
+   "fields": {
+    "eta": [
+     ".eta_wrap",
+     ".expected_delivery"
+    ],
+    "summary": ".statusSummaryText"
+   },
+   "ready": {
+    "rows": true,
+    "text": "status not available|not yet in system|could not locate|unable to retrieve|not found|access denied|request unsuccessful|captcha"
+   },
+   "textWhenNoRows": 3000
+  },
+  {
+   "id": "ups",
+   "version": 1,
+   "parser": "ups",
+   "match": {
+    "host": "ups.com"
+   },
+   "press": [
+    {
+     "sel": "#showDetailButton",
+     "unless": "#shipProg_act_Date0"
+    }
+   ],
+   "rows": {
+    "indexed": {
+     "from": 0,
+     "max": 200,
+     "exists": "#shipProg_act_Date{i}"
+    },
+    "fields": {
+     "date": "#shipProg_act_Date{i}",
+     "time": "#shipProg_act_Time{i}",
+     "status": "#shipProg_act_Milestone{i}",
+     "detail": "#shipProg_act_ActivityScan{i}",
+     "location": "#shipProg_act_Location{i}"
+    }
+   },
+   "fields": {
+    "headline": "#stApp_nameKey",
+    "eta": [
+     "#estimatedDeliverySection",
+     {
+      "sel": "#st_App_EstDelLabel",
+      "parent": true
+     }
+    ]
+   },
+   "ready": {
+    "rows": true,
+    "text": "status not available|not yet in system|could not locate|unable to retrieve|not found|access denied|request unsuccessful|captcha"
+   },
+   "textWhenNoRows": 3000
+  },
+  {
+   "id": "fedex",
+   "version": 1,
+   "parser": "fedex",
+   "match": {
+    "host": "fedex.com"
+   },
+   "press": [
+    {
+     "text": "view more details",
+     "among": "button, a",
+     "unless": "tr.travel-history-table__row"
+    }
+   ],
+   "rows": {
+    "sel": "tr.travel-history-table__row",
+    "fields": {
+     "day": ".travel-history-table__scan-event-date"
+    },
+    "rows": {
+     "sel": ".travel-history__scan-event",
+     "fields": {
+      "time": {
+       "line": 0
+      },
+      "detail": {
+       "line": 1
+      },
+      "location": {
+       "line": 2
+      }
+     }
+    }
+   },
+   "fields": {
+    "eta": {
+     "match": "Shipment overview[\\s\\S]{0,600}"
+    }
+   },
+   "ready": {
+    "rows": true,
+    "text": "status not available|not yet in system|could not locate|unable to retrieve|not found|access denied|request unsuccessful|captcha"
+   },
+   "textWhenNoRows": 3000
+  }
+ ]
+}

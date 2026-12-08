@@ -31,17 +31,20 @@ import {
   asUid,
   type EditableField,
   type Uid,
+  type Shipment,
 } from "./db.ts";
 import { SeventeenTrackError, seventeenTrackFrom } from "../carriers/seventeentrack.ts";
 import { analyzeEmail, ingestEmail, parseRawEmail } from "./email.ts";
 import type { Env } from "./env.ts";
 import { parseDeliveriesExport } from "../ingest/deliveries-import.ts";
 import { parseClientUpdate } from "./client-update.ts";
-import { parseWebPage, readWebPage } from "../carriers/web-read.ts";
+import { parseWebPage, readWebPage, type WebPage } from "../carriers/web-read.ts";
+import { PROFILES, profileById, profileForUrl, profilesTag } from "../pages/profiles.ts";
+import { amazonUpdate, amazonUpdateEmpty, parsePageReads, toWebPage } from "../pages/read.ts";
 import { lookupImportedOnce, pickupRule, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 import { trackingNote } from "./tracking-note.ts";
-import { detectService } from "./notify-core.ts";
+import { detectService, safeZone } from "./notify-core.ts";
 import { basicPassword, bearerToken, clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
 import {
   addPerson,
@@ -490,10 +493,21 @@ app.get("/api/dashboard", async (c) => {
 
 // ---- Native apps: Amazon order pages are read on the device, never by this server. ----
 
-/** What the app should check, plus the last sign-in state it reported. */
+type Ctx = Context<AppEnv>;
+
+/** How long a package handed to one device is kept from the others: a full run of 6 pages takes up to about 3 minutes. */
+const WEB_CLAIM_MS = 3 * 60 * 1000;
+/** After a robot check, the apps leave the carrier's site alone this long. */
+const WEB_PAUSE_MS = 6 * 60 * 60 * 1000;
+
+/** What the app should check, plus the last sign-in state it reported. Shares claims with the pages queue. */
 app.get("/api/client/amazon/queue", async (c) => {
-  const [items, state] = await Promise.all([amazonQueue(c.env.DB, c.var.uid), getClientState(c.env.DB, c.var.uid, "amazon")]);
-  return c.json({ state, items });
+  const uid = c.var.uid;
+  const [due, state] = await Promise.all([amazonQueue(c.env.DB, uid), getClientState(c.env.DB, uid, "amazon")]);
+  // Apps before 0.6 read up to 8 a run; only those are reserved, so a newer device skips them meanwhile.
+  const mine = await claimWebItems(c.env.DB, uid, due.slice(0, 8).map((d) => d.id), WEB_CLAIM_MS);
+  await markRoute(c, "amazon/queue");
+  return c.json({ state, items: due.filter((d) => mine.has(d.id)) });
 });
 
 /** The app's Amazon session: signed_in, signed_out (needs you to sign in) or challenge (a bot check). */
@@ -505,67 +519,170 @@ app.post("/api/client/amazon/state", async (c) => {
   return c.json(await getClientState(c.env.DB, c.var.uid, "amazon"));
 });
 
-/** One package's page, as the app read it (or why it couldn't). See parseClientUpdate for the fields. */
-app.post("/api/shipments/:id/client-update", async (c) => {
+/** An Amazon update (as parseClientUpdate takes it), applied: the old route and the pages route share this. */
+async function applyAmazon(c: Ctx, s: Shipment, body: unknown) {
   const uid = c.var.uid;
-  const s = await getShipment(c.env.DB, uid, c.req.param("id"));
-  if (!s) return c.json({ error: "not found" }, 404);
-  const parsed = parseClientUpdate(await c.req.json().catch(() => null));
-  if ("errors" in parsed) return c.json({ error: parsed.errors.join("; "), errors: parsed.errors }, 400);
+  const parsed = parseClientUpdate(body);
+  if ("errors" in parsed) return { status: 400 as const, json: { error: parsed.errors.join("; "), errors: parsed.errors } };
   const u = parsed.update;
   // Being able to read any page means the session works; a sign-in or bot wall means it doesn't.
   if (u.error === "signed_out" || u.error === "challenge") await setClientState(c.env.DB, uid, u.source, u.error, null);
   else if (!u.error) await setClientState(c.env.DB, uid, u.source, "signed_in", null);
   const note = await applyClientUpdate(c.env.DB, s, u);
   // Merged into the package already tracking that number: answer with that one.
-  if (note.merged) return c.json({ shipment: await getShipment(c.env.DB, uid, note.merged), ...note });
+  if (note.merged) return { status: 200 as const, json: { shipment: await getShipment(c.env.DB, uid, note.merged), ...note }, update: u };
   const fresh = (await getShipment(c.env.DB, uid, s.id))!;
   // A carrier number from the page: look it up now rather than at the next cron tick.
   const poll = note.attached && fresh.carrier ? await pollOne(c.env.DB, c.env, fresh) : undefined;
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
-  return c.json({ shipment: poll ? await getShipment(c.env.DB, uid, s.id) : fresh, ...note, poll });
+  return { status: 200 as const, json: { shipment: poll ? await getShipment(c.env.DB, uid, s.id) : fresh, ...note, poll }, update: u };
+}
+
+/** One package's page, as the app read it (or why it couldn't). See parseClientUpdate for the fields. */
+app.post("/api/shipments/:id/client-update", async (c) => {
+  const s = await getShipment(c.env.DB, c.var.uid, c.req.param("id"));
+  if (!s) return c.json({ error: "not found" }, 404);
+  await markRoute(c, "client-update");
+  const r = await applyAmazon(c, s, await c.req.json().catch(() => null));
+  return c.json(r.json, r.status);
 });
+
 // ---- Native apps: carrier tracking pages (USPS), read on the device when the API can't. ----
 
-/** After a robot check, the apps leave the carrier's site alone this long. */
-const WEB_PAUSE_MS = 6 * 60 * 60 * 1000;
-/** How long a package handed to one device is kept from the others: a full run of 6 pages takes up to about 3 minutes. */
-const WEB_CLAIM_MS = 3 * 60 * 1000;
-
-/** Packages to look up on the carrier's website now. Empty for a while after a robot check. */
-app.get("/api/client/web/queue", async (c) => {
+/** Packages due for a look on the carrier's website, reserved for this device. Empty while paused after a robot check. */
+async function carrierJobs(c: Ctx, limit: number) {
   const uid = c.var.uid;
   const state = await getClientState(c.env.DB, uid, "web");
   const pausedUntil = state?.value === "challenge" ? new Date(Date.parse(state.updated_at) + WEB_PAUSE_MS).toISOString() : null;
-  if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return c.json({ paused_until: pausedUntil, items: [] });
+  if (pausedUntil && Date.parse(pausedUntil) > Date.now()) return { pausedUntil, items: [] };
   const due = await webQueue(c.env.DB, uid, Date.now(), c.env.TIMEZONE);
-  // A device reads at most 6 per run, so only those are reserved; the rest stay free for another device.
-  const mine = await claimWebItems(c.env.DB, uid, due.slice(0, 6).map((d) => d.id), WEB_CLAIM_MS);
-  return c.json({ paused_until: null, items: due.filter((d) => mine.has(d.id)) });
+  // Only what a device reads in one run is reserved; the rest stay free for another device.
+  const mine = await claimWebItems(c.env.DB, uid, due.slice(0, limit).map((d) => d.id), WEB_CLAIM_MS);
+  return { pausedUntil: null, items: due.filter((d) => mine.has(d.id)) };
+}
+
+/** Packages to look up on the carrier's website now. Empty for a while after a robot check. */
+app.get("/api/client/web/queue", async (c) => {
+  const q = await carrierJobs(c, 6);
+  await markRoute(c, "web/queue");
+  return c.json({ paused_until: q.pausedUntil, items: q.items });
 });
 
-/**
- * One tracking page, as the app's page script found it: the scan rows and expected date as raw
- * strings. Inbound reads them here (src/carriers/web-read.ts). `stop` tells the app to end its run.
- */
-app.post("/api/shipments/:id/web-read", async (c) => {
+/** A carrier page, read: the old route and the pages route share this. `stop` tells the app to end its run. */
+async function applyCarrierPage(c: Ctx, s: Shipment, page: WebPage) {
   const uid = c.var.uid;
-  const s = await getShipment(c.env.DB, uid, c.req.param("id"));
-  if (!s) return c.json({ error: "not found" }, 404);
-  if (!s.carrier || !s.tracking_number) return c.json({ error: "no carrier number" }, 400);
-  const page = parseWebPage(await c.req.json().catch(() => null));
-  if (!page) return c.json({ error: "expected a JSON object" }, 400);
-  const read = readWebPage(s.carrier, s.tracking_number, page);
+  const read = readWebPage(s.carrier as CarrierId, s.tracking_number!, page);
   if ("error" in read) {
     await recordWebError(c.env.DB, s, read.error);
     if (read.error === "challenge") await setClientState(c.env.DB, uid, "web", "challenge", s.carrier);
-    return c.json({ ok: false, error: read.error, stop: read.error === "challenge" });
+    return { ok: false, error: read.error, stop: read.error === "challenge" };
   }
   const result = pickupRule(c.env, read.result);
   const changed = await applyWebRead(c.env.DB, s, result);
   await setClientState(c.env.DB, uid, "web", "ok", s.carrier);
   c.executionCtx.waitUntil(notifyChanges(c.env).catch((e) => console.error("notify", e)));
-  return c.json({ ok: true, changed, status: result.status, status_text: result.statusText, eta_date: result.etaDate ?? null, stop: false });
+  return { ok: true, changed, status: result.status, status_text: result.statusText, eta_date: result.etaDate ?? null, stop: false };
+}
+
+/**
+ * One tracking page, as the app's page script found it: the scan rows and expected date as raw
+ * strings. Inbound reads them here (src/carriers/web-read.ts).
+ */
+app.post("/api/shipments/:id/web-read", async (c) => {
+  const s = await getShipment(c.env.DB, c.var.uid, c.req.param("id"));
+  if (!s) return c.json({ error: "not found" }, 404);
+  if (!s.carrier || !s.tracking_number) return c.json({ error: "no carrier number" }, 400);
+  const page = parseWebPage(await c.req.json().catch(() => null));
+  if (!page) return c.json({ error: "expected a JSON object" }, 400);
+  await markRoute(c, "web-read");
+  return c.json(await applyCarrierPage(c, s, page));
+});
+
+// ---- Native apps from 0.6: page profiles, one queue, one result route (docs/page-profiles.md). ----
+
+/** Notes when an app last used a route, so the operator can tell when older apps have gone. */
+async function markRoute(c: Ctx, route: string) {
+  await setClientState(c.env.DB, c.var.uid, `route:${route}`, "used", null).catch(() => {});
+}
+
+/** The page profiles, for the apps' page reader. Cached by ETag; the apps fetch at launch and daily. */
+app.get("/api/client/profiles", async (c) => {
+  const tag = profilesTag();
+  if (c.req.header("If-None-Match") === tag) return c.body(null, 304);
+  c.header("ETag", tag);
+  return c.json({ profiles: PROFILES });
+});
+
+/**
+ * Pages due for a look, Amazon's and the carriers', reserved for this device. `amazon=1` when the
+ * device is signed in to Amazon; `carriers=0` for Amazon's alone. Each job names the profile to read it with.
+ */
+app.get("/api/client/pages/queue", async (c) => {
+  const uid = c.var.uid;
+  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 6, 1), 10);
+  // `carriers=0`: Amazon only (an Amazon run, or a wake for one).
+  const carriers = c.req.query("carriers") === "0" ? { pausedUntil: null, items: [] } : await carrierJobs(c, limit);
+  const jobs: { id: string; title: string; kind: "carrier" | "amazon"; url: string; profile: string }[] = [];
+  for (const i of carriers.items) {
+    const p = profileForUrl(i.url!);
+    if (p) jobs.push({ id: i.id, title: i.title, kind: "carrier", url: i.url!, profile: p.id });
+  }
+  if (c.req.query("amazon") === "1" && jobs.length < limit) {
+    const due = (await amazonQueue(c.env.DB, uid)).slice(0, limit - jobs.length);
+    const mine = await claimWebItems(c.env.DB, uid, due.map((d) => d.id), WEB_CLAIM_MS);
+    for (const d of due) {
+      const p = profileForUrl(d.url!);
+      if (mine.has(d.id) && p) jobs.push({ id: d.id, title: d.title, kind: "amazon", url: d.url!, profile: p.id });
+    }
+  }
+  await markRoute(c, "pages/queue");
+  return c.json({ carriers_paused_until: carriers.pausedUntil, jobs });
+});
+
+/**
+ * One job's page, as the reader found it with its profile: `{ ...read }`, or `{ reads: [...] }`
+ * for an Amazon order page and the box's page it led to. Also `tz`, the device's time zone, for
+ * Amazon's "Arriving Thursday". The answer's `stop` ends the app's run; `wall` says why.
+ */
+app.post("/api/shipments/:id/page-read", async (c) => {
+  const uid = c.var.uid;
+  const s = await getShipment(c.env.DB, uid, c.req.param("id"));
+  if (!s) return c.json({ error: "not found" }, 404);
+  const body = await c.req.json().catch(() => null);
+  const reads = parsePageReads(body);
+  if (!reads) return c.json({ error: "expected a page read" }, 400);
+  const profile = profileById(reads[0]!.profile);
+  if (!profile) return c.json({ error: `unknown profile ${reads[0]!.profile}` }, 400);
+  await markRoute(c, "page-read");
+
+  if (profile.parser === "amazon") {
+    const tz = typeof (body as { tz?: unknown })?.tz === "string" ? safeZone((body as { tz: string }).tz) : c.env.TIMEZONE ?? "America/New_York";
+    const update = amazonUpdate(reads, new Date(), tz);
+    const empty = amazonUpdateEmpty(update);
+    const r = await applyAmazon(c, s, empty ? { source: "amazon", error: "unreadable" } : update);
+    if (r.status !== 200) return c.json(r.json, r.status);
+    const wall = typeof update.error === "string" ? update.error : null;
+    return c.json({
+      ok: !wall && !empty,
+      error: wall ?? (empty ? "unreadable" : undefined),
+      wall,
+      stop: !!wall,
+      status_text: (update.status_text as string | undefined) ?? null,
+      eta_date: (update.eta_date as string | undefined) ?? null,
+      items: (update.items as unknown[] | undefined)?.length ?? 0,
+      merged: (r.json as { merged?: string }).merged,
+    });
+  }
+
+  if (!s.carrier || !s.tracking_number) return c.json({ error: "no carrier number" }, 400);
+  const read = reads.at(-1)!;
+  if (read.wall === "challenge") {
+    await recordWebError(c.env.DB, s, "challenge");
+    await setClientState(c.env.DB, uid, "web", "challenge", s.carrier);
+    return c.json({ ok: false, error: "challenge", wall: "challenge", stop: true });
+  }
+  const r = await applyCarrierPage(c, s, toWebPage(read));
+  return c.json({ ...r, wall: r.error === "challenge" ? "challenge" : null });
 });
 app.get("/api/emails", async (c) => c.json(await recentEmails(c.env.DB, c.var.uid)));
 
@@ -608,6 +725,8 @@ app.get("/api/status", async (c) => {
     push: { relay: relayUrl(e), devices: await deviceCount(e.DB, uid) },
     ai_spend: await aiSpend(e.DB, uid),
     server_version: serverVersion.version,
+    /** What this server can do, for apps that check before using a newer route. */
+    features: ["pages"],
   });
 });
 

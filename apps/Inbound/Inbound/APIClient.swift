@@ -21,6 +21,15 @@ struct APIClient {
         try JSONDecoder.api.decode(T.self, from: try await send(method, path, body: try JSONEncoder().encode(json)))
     }
 
+    /// Signs a request the way every call here is signed, for callers that need the raw response.
+    func authorize(_ req: inout URLRequest) {
+        if password.hasPrefix("inb_") {
+            req.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
+        } else if !password.isEmpty {
+            req.setValue("Basic " + Data("app:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
+    }
+
     /// Raw response body for calls whose result we don't need (or decode twice, like detail).
     @discardableResult
     func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
@@ -28,11 +37,7 @@ struct APIClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 30
-        if password.hasPrefix("inb_") {
-            req.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
-        } else if !password.isEmpty {
-            req.setValue("Basic " + Data("app:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-        }
+        authorize(&req)
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

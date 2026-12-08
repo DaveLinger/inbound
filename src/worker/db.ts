@@ -92,7 +92,7 @@ const STATUS_WORDS: Record<ShipmentStatus, string> = {
 const TZ = "America/New_York";
 
 /** The local day (YYYY-MM-DD) of a moment. */
-const localDay = (ms: number, tz = TZ) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(ms));
+export const localDay = (ms: number, tz = TZ) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(ms));
 
 /** Whether a package marked out for delivery went out today: an out-for-delivery scan today, or its last scan was. */
 function outToday(s: Shipment, r: TrackingResult, nowMs = Date.now()): boolean {

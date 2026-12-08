@@ -134,11 +134,7 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
     /// Loads `url`, waits for the page to settle, and reads it. Amazon draws parts of these pages
     /// with script after load, so it re-reads for a few seconds until a status shows up.
     func read(_ url: URL) async throws -> Page {
-        webView.stopLoading()
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            loaded = c
-            webView.load(URLRequest(url: url, timeoutInterval: 30))
-        }
+        try await load(url)
         var read: AmazonPageRead?
         for attempt in 0..<8 {
             if attempt > 0 { try await Task.sleep(for: .milliseconds(750)) }
@@ -147,6 +143,17 @@ final class AmazonReader: NSObject, WKNavigationDelegate {
             if let r = read, AmazonParse.wall(url: r.url, text: r.text) != nil { break }
         }
         return Page(finalURL: webView.url?.absoluteString ?? url.absoluteString, read: read)
+    }
+
+    /// Loads `url` and waits for it to finish loading. The page reader (profiles) reads it after.
+    @discardableResult
+    func load(_ url: URL) async throws -> WKWebView {
+        webView.stopLoading()
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            loaded = c
+            webView.load(URLRequest(url: url, timeoutInterval: 30))
+        }
+        return webView
     }
 
     private func extract() async throws -> AmazonPageRead? {

@@ -132,6 +132,7 @@ final class AppModel {
             Task { try? await c.send("POST", "/api/auth/logout") }
         }
         Keychain.delete("password")
+        UserDefaults.standard.removeObject(forKey: "serverFeatures")
         hasPassword = false
         me = nil
         people = []
@@ -249,7 +250,12 @@ final class AppModel {
 
     func loadStatus() async {
         guard let c = client else { return }
-        do { status = try await c.get("/api/status") } catch { report(error) }
+        do {
+            status = try await c.get("/api/status")
+            // Kept for a wake in the background, which reads pages before it has the status.
+            UserDefaults.standard.set(status?.features ?? [], forKey: "serverFeatures")
+            pagesMissing = false
+        } catch { report(error) }
         if latestServerVersion == nil { await loadLatestServerVersion() }
     }
 
@@ -323,6 +329,35 @@ final class AppModel {
 
     func webRead(_ id: String, _ page: Data) async throws -> WebReadResult {
         try JSONDecoder.api.decode(WebReadResult.self, from: try await api().send("POST", "/api/shipments/\(id)/web-read", body: page))
+    }
+
+    // MARK: Page profiles (servers with the "pages" feature)
+
+    /// Set when the server answered the page routes with "not found": an older server, whatever its status said.
+    var pagesMissing = false
+
+    /// Read pages with the server's profiles and send them to the page routes, rather than the old
+    /// built-in readers and routes. Developer mode can force the old way, to test it against a new server.
+    var usesPages: Bool {
+        guard !pagesMissing, !UserDefaults.standard.bool(forKey: "forceOldRoutes") else { return false }
+        let features = status?.features ?? UserDefaults.standard.stringArray(forKey: "serverFeatures") ?? []
+        return features.contains("pages")
+    }
+
+    /// Before a run: the status (and so what the server can do), if this launch hasn't loaded it yet.
+    func loadFeaturesIfNeeded() async {
+        if status == nil { await loadStatus() }
+    }
+
+    func pageQueue(amazon: Bool, carriers: Bool, limit: Int) async throws -> PageQueue {
+        try await api().get("/api/client/pages/queue?amazon=\(amazon ? 1 : 0)&carriers=\(carriers ? 1 : 0)&limit=\(limit)")
+    }
+
+    func pageRead(_ id: String, reads: [[String: Any]]) async throws -> PageReadResult {
+        var body: [String: Any] = reads.count == 1 ? reads[0] : ["reads": reads]
+        body["tz"] = TimeZone.current.identifier
+        let data = try JSONSerialization.data(withJSONObject: body)
+        return try JSONDecoder.api.decode(PageReadResult.self, from: try await api().send("POST", "/api/shipments/\(id)/page-read", body: data))
     }
 
     func setAmazonState(_ state: String, detail: String? = nil) async throws {

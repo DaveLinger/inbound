@@ -238,6 +238,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AmazonChecker.self) private var amazon
     @AppStorage("developerMode") private var developerMode = false
+    @AppStorage("forceOldRoutes") private var forceOldRoutes = false
     @AppStorage(Tint.carrierColorsKey) private var carrierColors = true
     @AppStorage(MainTabs.separateKey) private var separateLists = false
     @State private var amazonSignIn = false
@@ -365,6 +366,9 @@ struct SettingsView: View {
                 #endif
                 Section {
                     Toggle("Developer mode", isOn: $developerMode)
+                    if developerMode {
+                        Toggle("Use old page routes", isOn: $forceOldRoutes)
+                    }
                 }
             }
         }
