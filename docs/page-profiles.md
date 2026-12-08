@@ -101,11 +101,21 @@ that was clearly the right one but matched nothing. Each read is judged:
 Only `ok` reads change a package. `unhandled` reads are counted per profile and version, and
 never saved as data.
 
+The verdict is ordinary code: the same checks the parser runs anyway, at no cost. **No read goes
+to an LLM.** Claude is only asked once the code has seen a profile fail repeatedly (see *Sonnet
+suggests*), at most once per profile per day.
+
 ### Samples, with care
 
 These pages hold names, addresses, order contents and sometimes the last digits of a card. So:
 
-- A sample is taken only from an `unhandled` read, at most one per profile per day per person.
+- The server asks for a sample; the app never sends one on its own. The app keeps the page open
+  until the server answers its read. If the verdict is `unhandled` and the server wants a sample,
+  the answer says `sample: true`, and the app trims the page and posts it to
+  `POST /api/shipments/:id/page-sample` before moving on. Every other read sends only the
+  strings, as today.
+- The server asks only when it has no current sample for that profile and version: at most one
+  per profile per day per person, and none once it has three for the version it's fixing.
 - The app trims it before sending: no scripts, styles, images or form values; only the
   attributes selectors use (`id`, `class`, `data-*`, `aria-label`, link paths); text capped at
   about 100 KB.
@@ -116,8 +126,9 @@ These pages hold names, addresses, order contents and sometimes the last digits 
 
 ### Sonnet suggests, the operator approves
 
-When a profile has an `unhandled` sample the current profile can't read, the server asks Claude
-Sonnet (`claude-sonnet-5-5`), with the owner's Anthropic key, for a corrected profile. It sends the
+When a profile crosses the "pages changed" line below (3 `unhandled` reads across 2 or more
+packages in 24 hours, or half its reads that day) and the server has a sample the current profile
+can't read, the server asks Claude Sonnet (`claude-sonnet-5-5`), with the owner's Anthropic key, for a corrected profile. It sends the
 current profile, the sample, the profile format, and what the parser needs from each field, and
 asks for structured output in the profile format.
 
@@ -185,7 +196,7 @@ The web page shows the same section, so the operator can review from a computer.
 ### Phase 3: samples (server, small app update)
 
 - `page_samples` table, the 30-day purge, the per-person switch.
-- The app trims and attaches a sample to `unhandled` reads.
+- The page-read answer asks for a sample when the server wants one; the app trims the page it still has open and posts it.
 
 ### Phase 4: Sonnet suggestions and approval
 
