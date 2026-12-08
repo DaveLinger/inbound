@@ -135,6 +135,7 @@ final class AppModel {
         UserDefaults.standard.removeObject(forKey: "serverFeatures")
         hasPassword = false
         me = nil
+        Sweetheart.update(self)
         people = []
         active = []
         archived = []
@@ -290,9 +291,18 @@ final class AppModel {
     /// Everyone on the server, for its owner.
     var people: [Person] = []
 
+    /// Who's signed in. A server from before people answers 404 and `me` stays nil.
+    func loadMe() async {
+        guard let c = client else { return }
+        // Offline, nothing changes (the heart stays where it was).
+        guard let m: Me = try? await c.get("/api/me") else { return }
+        me = m
+        Sweetheart.update(self)
+    }
+
     func loadSettings() async {
         guard let c = client else { return }
-        me = try? await c.get("/api/me")
+        await loadMe()
         if me?.isOwner == true { await loadPeople() }
         // Servers from before settings could be entered in the app answer 404; Settings then
         // shows the keys from /api/status, read-only.

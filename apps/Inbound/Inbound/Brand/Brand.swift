@@ -12,14 +12,22 @@ enum Brand {
     static let tileTop = Color(red: 0.204, green: 0.192, blue: 0.169)      // #34312B
     static let tileBottom = Color(red: 0.122, green: 0.114, blue: 0.094)   // #1F1D18
 
+    static let heartRed = Color(red: 0.882, green: 0.282, blue: 0.341)    // #E14857
+    /// Set on one person's devices only (Sweetheart.swift): their mark has a heart dropping in.
+    static let heartKey = "brandHeart"
+
     /// The mark's own box in its 1024-point drawing space.
     static let glyphBounds = CGRect(x: 196, y: 160, width: 632, height: 712)
 
     /// Draws the mark into `ctx`, whose coordinates are the 1024-point drawing space.
-    static func drawGlyph(_ ctx: inout GraphicsContext, arrow: Color) {
+    static func drawGlyph(_ ctx: inout GraphicsContext, arrow: Color, heart: Bool = false, heartColor: Color = heartRed) {
         ctx.fill(polygon([(240, 510, 0), (350, 451, 4), (512, 530, 3), (674, 451, 4), (784, 510, 0), (512, 641, 0)]), with: .color(kraftInside))
         ctx.fill(polygon([(220, 497, 18), (512, 636, 0), (512, 858, 0), (220, 718, 44)]), with: .color(kraftLight))
         ctx.fill(polygon([(512, 636, 0), (804, 497, 18), (804, 718, 44), (512, 858, 0)]), with: .color(kraftDark))
+        if heart {
+            ctx.fill(heartPath(cx: 512, cy: 352, side: 150), with: .color(heartColor))
+            return
+        }
         var a = Path()
         a.move(to: CGPoint(x: 512, y: 200))
         a.addLine(to: CGPoint(x: 512, y: 470))
@@ -27,6 +35,22 @@ enum Brand {
         a.addLine(to: CGPoint(x: 512, y: 470))
         a.addLine(to: CGPoint(x: 627, y: 355))
         ctx.stroke(a, with: .color(arrow), style: StrokeStyle(lineWidth: 64, lineCap: .round, lineJoin: .round))
+    }
+
+    /// A heart: a square turned 45° with a circle on each upper edge.
+    private static func heartPath(cx: CGFloat, cy: CGFloat, side s: CGFloat) -> Path {
+        var p = Path()
+        let d = s / 2.squareRoot()
+        p.move(to: CGPoint(x: cx, y: cy - d))
+        p.addLine(to: CGPoint(x: cx + d, y: cy))
+        p.addLine(to: CGPoint(x: cx, y: cy + d))
+        p.addLine(to: CGPoint(x: cx - d, y: cy))
+        p.closeSubpath()
+        for side in [-1.0, 1.0] {
+            let c = CGPoint(x: cx + side * d / 2, y: cy - d / 2)
+            p.addEllipse(in: CGRect(x: c.x - s / 2, y: c.y - s / 2, width: s, height: s))
+        }
+        return p
     }
 
     /// A closed polygon with each corner rounded by its own radius.
@@ -51,6 +75,8 @@ enum Brand {
 /// The mark on its own, sized by its frame. The arrow is cream on dark backgrounds, charcoal on light.
 struct BrandGlyph: View {
     @Environment(\.colorScheme) private var scheme
+    // In the App Group, so the widgets show it too.
+    @AppStorage(Brand.heartKey, store: Shared.defaults) private var heart = false
     var arrow: Color?
 
     var body: some View {
@@ -59,7 +85,7 @@ struct BrandGlyph: View {
             let s = min(size.width / b.width, size.height / b.height)
             ctx.translateBy(x: (size.width - b.width * s) / 2 - b.minX * s, y: (size.height - b.height * s) / 2 - b.minY * s)
             ctx.scaleBy(x: s, y: s)
-            Brand.drawGlyph(&ctx, arrow: arrow ?? (scheme == .dark ? Brand.cream : Brand.charcoal))
+            Brand.drawGlyph(&ctx, arrow: arrow ?? (scheme == .dark ? Brand.cream : Brand.charcoal), heart: heart)
         }
         .aspectRatio(Brand.glyphBounds.width / Brand.glyphBounds.height, contentMode: .fit)
         .accessibilityHidden(true)
@@ -83,6 +109,7 @@ struct Wordmark: View {
 /// The app icon's artwork: the mark on a warm charcoal tile. `inset` leaves the Mac's margin.
 struct AppIconArt: View {
     var mac = false
+    var heart = false
 
     var body: some View {
         let side: CGFloat = 1024
@@ -102,7 +129,7 @@ struct AppIconArt: View {
                 let s = body / 912
                 ctx.translateBy(x: size.width / 2 - 512 * s, y: size.height / 2 - 512 * s)
                 ctx.scaleBy(x: s, y: s)
-                Brand.drawGlyph(&ctx, arrow: Brand.cream)
+                Brand.drawGlyph(&ctx, arrow: Brand.cream, heart: heart)
             }
         }
         .frame(width: side, height: side)

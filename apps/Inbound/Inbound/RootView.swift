@@ -25,6 +25,7 @@ struct RootView: View {
             Push.shared.start(model)
             guard model.isConfigured else { return }
             await model.load()
+            await model.loadMe()
             #if os(macOS)
             // Amazon orders and carrier pages keep being checked after the window closes.
             amazon.startLoop(model)

@@ -34,6 +34,7 @@ enum Shared {
         try? FileManager.default.removeItem(at: url)
     }
     #else
+    static var defaults: UserDefaults { .standard }
     static var serverURL: String? { get { nil } set {} }
     static func saveSnapshot(_ list: [Shipment]) {}
     static func loadSnapshot() -> [Shipment]? { nil }

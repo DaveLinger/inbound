@@ -25,6 +25,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.linger.inbound
         PRODUCT_NAME: Inbound
+        # One person's heart icon (Sweetheart.swift), switched to by the app on iPhone.
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*]": AppIcon-Heart
         # Dave's paid Apple Developer team. Certificates and profiles are managed automatically
         # (scripts/testflight.sh passes the App Store Connect API key so xcodebuild can create them).
         DEVELOPMENT_TEAM: 639MP5DV3C
