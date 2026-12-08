@@ -4,7 +4,7 @@ import type { ClaudeUsage } from "../ingest/llm.ts";
 import type { CarrierId, ShipmentStatus, TrackingResult } from "../carriers/types.ts";
 import type { ImportRow } from "../ingest/deliveries-import.ts";
 import { amazonShipmentId, type Category, type Direction, type ParsedShipment } from "../ingest/parse.ts";
-import type { ClientUpdate } from "./client-update.ts";
+import { titleFromItems, type ClientItem, type ClientUpdate } from "./client-update.ts";
 import { tidyScan, webTrackUrl } from "../carriers/web-read.ts";
 import { needsPageRead, webCheckDue } from "./cadence.ts";
 
@@ -919,8 +919,13 @@ export function canMerge(s: Pick<Shipment, "carrier_url" | "tracking_number">, o
 export async function mergeInto(db: D1Database, keep: Shipment, dup: Shipment): Promise<void> {
   if (keep.user_id !== dup.user_id) throw new Error("mergeInto: two people's packages");
   const uid = keep.user_id;
-  const title = keep.title_locked ? keep.title : dup.title;
   const ts = now();
+  // A typed name wins. Otherwise, once either side knows what's in the box, name it after that:
+  // the other row's title may be Amazon's category ("Industrial & Scientific") or just a number.
+  const items = keep.items ?? dup.items;
+  let fromItems: string | undefined;
+  try { fromItems = items ? titleFromItems(JSON.parse(items) as ClientItem[]) : undefined; } catch {}
+  const title = keep.title_locked ? keep.title : dup.title_locked ? dup.title : (fromItems ?? dup.title);
   await db.batch([
     db
       .prepare(

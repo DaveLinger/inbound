@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amazonShipmentId, amazonTrackUrl, parseEmail, referenceDate, type InboundEmail } from "../src/ingest/parse.ts";
-import { parseClientUpdate, titleFromItems } from "../src/worker/client-update.ts";
+import { dropRepeatedName, parseClientUpdate, titleFromItems } from "../src/worker/client-update.ts";
 
 const email = (p: Partial<InboundEmail>): InboundEmail => ({
   envelopeFrom: "someone+caf_=pkg@gmail.com",
@@ -162,4 +162,11 @@ test("client update: an Amazon ad read as an item never names the package", () =
   assert.equal(r.update.title, "Megapro 4-in-1 Screwdriver");
   const only = parseClientUpdate({ source: "amazon", items: [{ name: "Sponsored Ad" }] });
   assert.ok("update" in only && only.update.title === undefined && only.update.items?.length === 0);
+});
+
+test("an item name followed by Amazon's shortened copy of it is read once", () => {
+  const full = "Test 3D Printer Filament 1.75mm, 1kg (Black) | Tough, Great for Outdoor Parts";
+  assert.equal(dropRepeatedName(full + "Test 3D Printer Filament 1.75mm, 1kg (Black) | Tough, Gre…"), full);
+  assert.equal(dropRepeatedName(full), full);
+  assert.equal(dropRepeatedName("Pack of 2 Pack of 2"), "Pack of 2 Pack of 2"); // too short to tell
 });

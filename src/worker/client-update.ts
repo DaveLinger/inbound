@@ -65,6 +65,18 @@ export function titleFromItems(items: ClientItem[]): string | undefined {
   return items.length > 1 ? `${name} + ${items.length - 1} more` : name;
 }
 
+/**
+ * Amazon's item link can hold the full name and then a shortened copy ("…Tough Filament, Grea…"),
+ * which the page read joins into one. Keeps the full name.
+ */
+export function dropRepeatedName(name: string): string {
+  for (let i = 10; i < name.length - 10; i++) {
+    const rest = name.slice(i).replace(/(?:…|\.\.\.)$/, "").trim();
+    if (rest.length >= 10 && name.slice(0, i).startsWith(rest)) return name.slice(0, i).trim();
+  }
+  return name;
+}
+
 const IMAGE_HOSTS = /^(m\.media-amazon\.com|images-na\.ssl-images-amazon\.com|images-amazon\.com)$/i;
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -132,7 +144,8 @@ export function parseClientUpdate(body: unknown): { update: ClientUpdate } | { e
       u.items = [];
       b.items.forEach((it, i) => {
         const x = it as Record<string, unknown>;
-        const name = str(x?.name, 300);
+        const raw = str(x?.name, 300);
+        const name = raw && dropRepeatedName(raw);
         if (!name) { errors.push(`items[${i}] needs a name`); return; }
         if (AD_NAME.test(name)) return;
         const q = x.quantity === undefined || x.quantity === null ? 1 : Number(x.quantity);
