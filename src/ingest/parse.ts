@@ -1,6 +1,6 @@
 // Rule-based email parser. Pure functions with no I/O, so they run in Node
 // tests and in the Worker. The Claude fallback (llm.ts) refines its output.
-import { passesChecksum } from "../carriers/checksum.ts";
+import { passesChecksum, uspsWithoutRouting } from "../carriers/checksum.ts";
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
 import type { CarrierId, ShipmentStatus } from "../carriers/types.ts";
 
@@ -106,7 +106,7 @@ const URL_PARAM_PATTERNS: Array<[RegExp, CarrierId | undefined]> = [
   [/ups\.com\/.*?(?:tracknum|trackingNumber|InquiryNumber1)=([0-9A-Z]{10,})/i, "ups"],
   [/fedex\.com\/.*?(?:trknbr|tracknumbers|trackingnumber)=([0-9]{10,34})/i, "fedex"],
   [/usps\.com\/.*?(?:tLabels|qtc_tLabels1|trackingNumber)=([0-9A-Z]{10,34})/i, "usps"],
-  [/(?:tracking[_-]?(?:number|num|id)?|trackNum)=([0-9A-Z]{10,34})/i, undefined],
+  [/(?:tracking[_-]?(?:numbers?|num|id)?|trackNum)=([0-9A-Z]{10,34})/i, undefined],
 ];
 
 export interface TrackingCandidate {
@@ -119,12 +119,14 @@ export interface TrackingCandidate {
 export function findTrackingNumbers(text: string, html: string): TrackingCandidate[] {
   const found = new Map<string, TrackingCandidate>();
   const add = (raw: string, strong: boolean, hint?: CarrierId) => {
-    const n = normalizeTrackingNumber(raw);
+    let n = normalizeTrackingNumber(raw);
     const carriers = hint ? [hint, ...detectCarriers(n).filter((c) => c !== hint)] : detectCarriers(n);
     const valid = carriers.find((c) => passesChecksum(c, n));
     // Without a valid check digit, only accept numbers from a carrier's own link.
     const carrier = valid ?? (strong && hint ? hint : undefined);
     if (!carrier) return;
+    // Track the USPS number itself, not the label barcode's "420" + ZIP prefix.
+    if (carrier === "usps") n = uspsWithoutRouting(n) ?? n;
     const prev = found.get(n);
     if (!prev || (strong && !prev.strong)) found.set(n, { number: n, carrier, strong });
   };

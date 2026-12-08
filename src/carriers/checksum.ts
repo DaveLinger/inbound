@@ -61,7 +61,21 @@ export function passesChecksum(carrier: CarrierId, n: string): boolean {
       return false;
     case "usps":
       if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(n)) return validS10(n);
-      if (n.startsWith("420")) return validMod10(n.replace(/^420\d{5}(\d{4})?/, ""));
+      if (n.startsWith("420")) return uspsWithoutRouting(n) !== undefined;
       return validMod10(n);
   }
+}
+
+/**
+ * A USPS label barcode can start with "420" and the delivery ZIP (5 digits, or ZIP+4) ahead of
+ * the tracking number. Returns the tracking number without that prefix: whichever ZIP length
+ * leaves a number that passes the check digit.
+ */
+export function uspsWithoutRouting(n: string): string | undefined {
+  if (!n.startsWith("420")) return undefined;
+  for (const zip of [5, 9]) {
+    const rest = n.slice(3 + zip);
+    if (/^9\d{19,25}$/.test(rest) && validMod10(rest)) return rest;
+  }
+  return undefined;
 }

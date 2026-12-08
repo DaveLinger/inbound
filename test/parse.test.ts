@@ -332,3 +332,11 @@ test("FedEx: the Tracking ID, not a Department number that passes a check digit"
   assert.deepEqual(noSubject.shipments.map((s) => s.trackingNumber), ["327439719584"]);
   assert.ok(!findTrackingNumbers(text, "").some((c) => c.number === "00000000002026007131"));
 });
+
+test("tracking site links: tracking_numbers=, and the USPS 420+ZIP label prefix", () => {
+  const n = "9200190111222333444557"; // made up, valid check digit
+  for (const prefix of ["42012345", "420123456789"]) {
+    const link = `https://shop.narvar.com/shop/tracking/USPS?tracking_numbers=${prefix}${n}&origin_country=US`;
+    assert.deepEqual(findTrackingNumbers(`Track it now <${link}>`, ""), [{ number: n, carrier: "usps", strong: true }], prefix);
+  }
+});
