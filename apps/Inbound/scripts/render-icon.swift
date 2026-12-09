@@ -1,5 +1,5 @@
 // Renders the app icon PNGs from Brand.swift's shapes.
-//   swiftc -parse-as-library scripts/render-icon.swift Inbound/Brand/Brand.swift -o build/render-icon && build/render-icon
+//   swiftc -parse-as-library scripts/render-icon.swift scripts/render-icon-stubs.swift Inbound/Brand/Brand.swift -o build/render-icon && build/render-icon
 import AppKit
 import CoreImage
 import SwiftUI
@@ -48,9 +48,26 @@ struct RenderIcon {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
             return ctx.makeImage()!
         }
+        // Dark: the mark alone on a clear background. iOS draws its own near-black backdrop behind it,
+        // as for its own apps; the charcoal tile came out grey under the dark Home Screen's glass.
+        func clearMark(heart: Bool) throws -> CGImage {
+            let mark = Canvas { ctx, size in
+                let s = size.width / 912
+                ctx.translateBy(x: size.width / 2 - 512 * s, y: size.height / 2 - 512 * s)
+                ctx.scaleBy(x: s, y: s)
+                Brand.drawGlyph(&ctx, arrow: Brand.cream, heart: heart)
+            }.frame(width: 1024, height: 1024)
+            let r = ImageRenderer(content: mark.environment(\.colorScheme, .dark))
+            r.scale = 1
+            return r.cgImage!
+        }
+        try NSBitmapImageRep(cgImage: try clearMark(heart: false)).representation(using: .png, properties: [:])!
+            .write(to: dir.appendingPathComponent("icon-dark.png"))
+        print("wrote icon-dark.png")
+
         let full = opaque(AppIconArt(mac: false, heart: true))
         try write(full, "icon-heart.png")
-        try write(full, "icon-heart-dark.png")
+        try write(try clearMark(heart: true), "icon-heart-dark.png")
         // Tinted: the mark alone in grays on black, like icon-tinted.png.
         let glyph = Canvas { ctx, size in
             let s = size.width / 912
