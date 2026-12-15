@@ -43,7 +43,7 @@ struct DebugList: View {
                 }
                 Section {
                     if let problems = model.status?.problems, !problems.isEmpty {
-                        ForEach(problems) { p in
+                        ShortList(problems) { p in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.title).font(.headline).lineLimit(1)
                                 Text(p.lastPollError ?? p.clientError ?? "").font(.subheadline).foregroundStyle(.red)
@@ -57,7 +57,7 @@ struct DebugList: View {
                         Text("None").foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text("Failing lookups")
+                    CountHeader("Failing lookups", model.status?.problems.count)
                 }
                 if let spend = model.status?.aiSpend {
                     Section {
@@ -75,21 +75,23 @@ struct DebugList: View {
                     if amazon.log.isEmpty {
                         Text(amazon.hasSession ? "No checks yet" : "Not signed in to Amazon").foregroundStyle(.secondary)
                     }
-                    ForEach(amazon.log) { e in
-                        AmazonCheckRow(entry: e)
+                    if !amazon.log.isEmpty {
+                        ShortList(amazon.log) { e in AmazonCheckRow(entry: e) }
                     }
                 } header: {
-                    Text("Amazon checks")
+                    CountHeader("Amazon checks", amazon.log.count)
                 }
                 Section {
                     if web.log.isEmpty {
                         Text("No checks yet").foregroundStyle(.secondary)
                     }
-                    ForEach(web.log) { e in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.title).font(.headline).lineLimit(1)
-                            Text(e.result).font(.subheadline).foregroundStyle(e.ok ? Color.primary : Color.red)
-                            Text(e.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    if !web.log.isEmpty {
+                        ShortList(web.log) { e in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.title).font(.headline).lineLimit(1)
+                                Text(e.result).font(.subheadline).foregroundStyle(e.ok ? Color.primary : Color.red)
+                                Text(e.at.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     Button {
@@ -99,12 +101,30 @@ struct DebugList: View {
                     }
                     .disabled(web.running)
                 } header: {
-                    Text("Carrier website checks")
+                    CountHeader("Carrier website checks", web.log.count)
                 }
-                Section("Recent emails") {
-                    ForEach(model.emails) { e in
-                        EmailRow(e: e).tag(e.id)
+                Section {
+                    if model.emails.isEmpty {
+                        Text("None yet").foregroundStyle(.secondary)
+                    } else {
+                        ShortList(model.emails) { e in
+                            Button {
+                                // Coming back on iPhone leaves it selected; clear it first so it opens again.
+                                if selection == e.id {
+                                    selection = nil
+                                    Task { selection = e.id }
+                                } else {
+                                    selection = e.id
+                                }
+                            } label: { EmailRow(e: e) }
+                                .buttonStyle(.plain)
+                                .padding(.horizontal, 6)
+                                .background(selection == e.id ? Color.accentColor.opacity(0.18) : .clear, in: .rect(cornerRadius: 8))
+                                .padding(.horizontal, -6)
+                        }
                     }
+                } header: {
+                    CountHeader("Recent emails", model.emails.count)
                 }
             }
             .screenTitle("Debug", buttons: 1)
@@ -130,6 +150,47 @@ struct DebugList: View {
         async let a: Void = model.loadStatus()
         async let b: Void = model.loadEmails()
         _ = await (a, b)
+    }
+}
+
+/// A section's entries in a box that shows about four at a time and scrolls for the rest, newest
+/// first, so one busy log doesn't push everything else off the screen.
+private struct ShortList<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+    static var visible: Int { 4 }
+
+    init(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) {
+        self.items = items
+        self.row = row
+    }
+
+    var body: some View {
+        let rows = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                if i > 0 { Divider().padding(.vertical, 6) }
+                row(item).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if items.count <= Self.visible {
+            rows
+        } else {
+            // About four and a half rows tall: the cut-off one says there's more.
+            ScrollView { rows }
+                .frame(height: 325)
+                .scrollIndicators(.visible)
+        }
+    }
+}
+
+/// "Amazon checks · 12" when there are any.
+private struct CountHeader: View {
+    let title: String
+    let count: Int?
+    init(_ title: String, _ count: Int?) { self.title = title; self.count = count }
+
+    var body: some View {
+        if let count, count > 0 { Text("\(title) · \(count)") } else { Text(title) }
     }
 }
 
