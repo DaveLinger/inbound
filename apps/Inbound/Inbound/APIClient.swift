@@ -46,7 +46,9 @@ struct APIClient {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             if code == 401 { throw APIError(message: password.hasPrefix("inb_") ? "Signed out. Sign in again." : "Wrong password", status: code) }
-            let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+            // Read only "error": a 409 also carries the clashing shipment, which a [String: String] can't hold.
+            struct Body: Decodable { var error: String? }
+            let msg = (try? JSONDecoder().decode(Body.self, from: data))?.error
             throw APIError(message: msg ?? HTTPURLResponse.localizedString(forStatusCode: code).capitalized, status: code)
         }
         return data

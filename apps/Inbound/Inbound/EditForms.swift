@@ -149,6 +149,10 @@ struct EditPackageView: View {
     @State private var number = ""
     @State private var carrier = ""
     @State private var carrierName = ""
+    /// Set once the carrier is picked by hand: from then on a typed number doesn't change it.
+    @State private var carrierPicked = false
+    @State private var guess: CarrierGuess?
+    @State private var guessedFor = ""
     @State private var merchant = ""
     @State private var hasETA = false
     @State private var eta = Date.now
@@ -163,10 +167,15 @@ struct EditPackageView: View {
                     TextField(s.isOutbound ? "Recipient" : "Store or sender", text: $merchant)
                 }
                 Section {
-                    TextField("Tracking number", text: $number)
-                        .autocorrectionDisabled()
-                        .monospaced()
-                    Picker("Carrier", selection: $carrier) {
+                    HStack {
+                        TextField("Tracking number", text: $number)
+                            .autocorrectionDisabled()
+                            .monospaced()
+                        if number != (s.trackingNumber ?? "") {
+                            CarrierBadge(guess: guess, typed: number.count >= 8)
+                        }
+                    }
+                    Picker("Carrier", selection: Binding(get: { carrier }, set: { carrier = $0; carrierPicked = true })) {
                         ForEach(Carrier.all, id: \.self) { Text(Carrier.name($0) ?? $0).tag($0) }
                         Text("Other").tag("")
                     }
@@ -195,6 +204,14 @@ struct EditPackageView: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
         #endif
+        // A new number: ask the server whose it is, a beat after typing stops, and pick that carrier.
+        .task(id: number) {
+            let n = number.trimmingCharacters(in: .whitespaces)
+            guard n != (s.trackingNumber ?? ""), n.count >= 8 else { guess = nil; return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await guessCarrier(n)
+        }
         .onAppear {
             title = s.title
             number = s.trackingNumber ?? ""
@@ -205,8 +222,31 @@ struct EditPackageView: View {
         }
     }
 
-    /// Sends only what changed, so a rename doesn't also touch the ETA's source.
+    private func guessCarrier(_ n: String) async {
+        let g = await model.detect(n)
+        guard n == number.trimmingCharacters(in: .whitespaces) else { return }
+        guess = g
+        guessedFor = n
+        // The check digit decides; a shape that fits only one carrier is a good enough guess.
+        guard !carrierPicked, let g, let c = g.verified ?? (g.carriers.count == 1 ? g.carriers.first : nil),
+              Carrier.all.contains(c) else { return }
+        withAnimation { carrier = c }
+    }
+
     private func save() {
+        saving = true
+        Task {
+            // Saved right after pasting: don't let the number go in as "Other" before the guess is back.
+            let n = number.trimmingCharacters(in: .whitespaces)
+            if !carrierPicked, carrier.isEmpty, n.count >= 8, n != (s.trackingNumber ?? ""), guessedFor != n {
+                await guessCarrier(n)
+            }
+            await send()
+        }
+    }
+
+    /// Sends only what changed, so a rename doesn't also touch the ETA's source.
+    private func send() async {
         var patch: [String: String?] = [:]
         let clean = { (v: String) -> String? in
             let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -219,17 +259,14 @@ struct EditPackageView: View {
         if carrier.isEmpty, clean(carrierName) != s.carrierName { patch["carrier_name"] = clean(carrierName) }
         let newETA = hasETA ? Fmt.ymd(eta) : nil
         if newETA != s.etaDate { patch["eta_date"] = newETA }
+        defer { saving = false }
         guard !patch.isEmpty else { dismiss(); return }
-        saving = true
-        Task {
-            defer { saving = false }
-            do {
-                try await model.update(s.id, patch)
-                onSaved()
-                dismiss()
-            } catch {
-                self.error = error.localizedDescription
-            }
+        do {
+            try await model.update(s.id, patch)
+            onSaved()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
