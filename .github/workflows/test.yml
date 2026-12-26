@@ -1,0 +1,47 @@
+# Checks every push and pull request. When main passes, the `stable` branch moves up to it;
+# that branch is what people's own copies update from (update.yml).
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Copies of the repo get code that already passed here.
+    if: github.repository == 'DaveLinger/inbound'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  stable:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, so an older run can't finish last and move the branch back.
+    concurrency:
+      group: stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move stable to this commit
+        run: |
+          if git fetch -q origin stable && git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "stable is already here or further on."
+            exit 0
+          fi
+          git push origin "${GITHUB_SHA}:refs/heads/stable"

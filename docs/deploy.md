@@ -59,9 +59,17 @@ deploy can't replace the live server with an empty one.
 
 Updating brings in the fixes; your packages, keys and settings stay as they are, and any database changes apply themselves on the first request after the deploy. When your server is behind, the apps say **Server update available** in Settings.
 
-- **Deployed with the button:** nothing to do. Your copy of the repo has a GitHub Action, **Update from Inbound**, that brings in the latest code once a day; Cloudflare then redeploys. To update right away, open your repo's **Actions** tab → **Update from Inbound** → **Run workflow**. To turn updates off, use **Disable workflow** on the same page.
+- **Deployed with the button:** nothing to do. Your copy of the repo has a GitHub Action, **Update from Inbound**, that brings in the latest code that passed its tests, once a day; Cloudflare then redeploys. To update right away, open your repo's **Actions** tab → **Update from Inbound** → **Run workflow**. To turn updates off, use **Disable workflow** on the same page.
 
   The Action replaces every file except your `wrangler.jsonc` and the files in `.github/workflows`, so changes you've made to other files are overwritten. If a new version ever needs a change in `wrangler.jsonc` (a new setting or schedule), you add that yourself; this guide will say what.
+
+  Copies made before the sign-in limit (server version 3) can add this line above `"vars"` in `wrangler.jsonc`. It's optional: without it, wrong passwords are still limited, but counted separately by each instance of the Worker.
+
+  ```jsonc
+  "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }],
+  ```
+
+  Copies made before the `stable` branch keep updating from `main`. To get only versions that passed their tests, change `main` to `stable` on the `git fetch` line of `.github/workflows/update.yml`.
 - **Deployed from a clone:**
 
   ```sh

@@ -3,6 +3,8 @@ export interface Env {
   CARRIER_ENV?: string;
   TIMEZONE?: string;
   APP_PASSWORD?: string;
+  /** Wrong passwords per address, counted across Worker instances (see guessing.ts). */
+  LOGIN_LIMIT?: RateLimit;
   INGEST_ADDRESS?: string;
   FORWARDER?: string;
   /** The user's name; helps spot gifts shipping to someone else. */
@@ -18,7 +20,7 @@ export interface Env {
   USPS_CLIENT_SECRET?: string;
   /** 17TRACK API key: fallback tracking when a carrier API is unavailable. */
   SEVENTEEN_TRACK_KEY?: string;
-  /** Days after delivery before a package moves to the Archive (default 3; 0 turns it off). */
+  /** Days after delivery before a package moves to the Archive (default 1; 0 turns it off). */
   AUTO_ARCHIVE_DAYS?: string;
   /** Push relay that holds the APNs key (default https://push.linger.dev). */
   RELAY_URL?: string;

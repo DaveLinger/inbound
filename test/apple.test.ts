@@ -60,7 +60,7 @@ test("bad tokens are refused", async () => {
     ["no algorithm games", token({ iss: "https://appleid.apple.com", aud: AUD, exp: 9e9, sub: "x" }, { alg: "none" })],
     ["the raw nonce in the token instead of its hash", good({ nonce: NONCE })],
   ];
-  for (const [why, t] of bad) await assert.rejects(verifyAppleToken(await t, NONCE, [AUD]), undefined, why);
+  for (const [why, t] of bad) await assert.rejects(verifyAppleToken(await t, NONCE, [AUD]), Error, why);
   await assert.rejects(verifyAppleToken("garbage", NONCE, [AUD]));
   // A token is sent with the nonce the app made; another nonce fails.
   await assert.rejects(verifyAppleToken(await good(), "other", [AUD]));

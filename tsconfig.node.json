@@ -1,10 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node", "@cloudflare/workers-types"]
   },
-  "include": ["src/cli", "src/carriers", "src/ingest", "src/worker/cadence.ts", "src/worker/notify-core.ts", "test"]
+  "include": ["src/cli", "src/carriers", "src/ingest", "src/worker", "test"]
 }

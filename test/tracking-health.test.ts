@@ -59,7 +59,7 @@ test("service alerts: once per problem, never for an ok", () => {
 });
 
 test("service alerts reach any device with notifications on, alone", () => {
-  const prefs: DevicePrefs = { events: ["delivered"], outgoing: false, combine: true, quiet: null, timeZone: "UTC" };
+  const prefs: DevicePrefs = { events: ["delivered"], known: null, outgoing: false, combine: true, quiet: null, timeZone: "UTC" };
   const e = detectService("17track", "out_of_credits", null, undefined)!;
   assert.equal(wants(prefs, e), true);
   assert.equal(wants({ ...prefs, events: [] }, e), false);

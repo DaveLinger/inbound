@@ -2,7 +2,7 @@
 // asked for through the Inbound relay (which holds the APNs key).
 import type { Env } from "./env.ts";
 import {
-  compose,
+  composeWithEvents,
   detect,
   detectAmazon,
   detectService,
@@ -133,39 +133,59 @@ export async function markSeen(db: D1Database, uid: Uid, id: string) {
     .run();
 }
 
+/** How long a notification that can't be sent keeps being tried, once a cron run. After that it's old news. */
+const RETRY_MS = 24 * 3600_000;
+
 async function deliver(env: Env, handle: string, prefs: DevicePrefs, fresh: NotifyEvent[]): Promise<number> {
   const db = env.DB;
+  const ts = now();
   if (inQuietHours(prefs)) {
     // Everything waits for quiet hours to end, problems included.
-    if (fresh.length) {
-      const ts = now();
-      await db.batch(
-        fresh.map((e) => db.prepare("INSERT INTO pending_notifications (handle, event, created_at) VALUES (?,?,?)").bind(handle, JSON.stringify(e), ts)),
-      );
-    }
+    await hold(db, handle, fresh.map((event) => ({ event, since: ts })));
     return 0;
   }
   const { results: waiting } = await db
-    .prepare("DELETE FROM pending_notifications WHERE handle = ? RETURNING event")
+    .prepare("DELETE FROM pending_notifications WHERE handle = ? RETURNING id, event, created_at")
     .bind(handle)
-    .all<{ event: string }>();
-  const all = [...waiting.map((w) => JSON.parse(w.event) as NotifyEvent), ...fresh];
-  return sendAll(env, handle, compose(all, prefs));
+    .all<{ id: number; event: string; created_at: string }>();
+  waiting.sort((a, b) => a.id - b.id);
+  const since = new Map<NotifyEvent, string>(waiting.map((w) => [JSON.parse(w.event) as NotifyEvent, w.created_at]));
+  for (const e of fresh) since.set(e, ts);
+
+  const queue = composeWithEvents([...since.keys()], prefs);
+  let sent = 0;
+  while (queue.length) {
+    const { result, retry } = await trySend(env, handle, queue[0]!.message);
+    if (result === "gone") return sent;
+    if (retry) {
+      // The relay or Apple is down: this one and the rest wait for the next run.
+      const left = queue.flatMap((q) => q.events).map((event) => ({ event, since: since.get(event)! }));
+      await hold(db, handle, left.filter((x) => Date.now() - Date.parse(x.since) < RETRY_MS));
+      return sent;
+    }
+    if (result === "ok") sent++;
+    queue.shift();
+  }
+  return sent;
 }
 
-async function sendAll(env: Env, handle: string, msgs: Message[]): Promise<number> {
-  let n = 0;
-  for (const m of msgs) {
-    const r = await sendOne(env, handle, m);
-    if (r === "gone") return n;
-    if (r === "ok") n++;
-  }
-  return n;
+/** Keeps events for later: until quiet hours end, or the relay answers again. */
+async function hold(db: D1Database, handle: string, list: { event: NotifyEvent; since: string }[]) {
+  if (!list.length) return;
+  await db.batch(
+    list.map((x) => db.prepare("INSERT INTO pending_notifications (handle, event, created_at) VALUES (?,?,?)").bind(handle, JSON.stringify(x.event), x.since)),
+  );
 }
 
 /** Sends one notification. A device the relay says is gone is forgotten. */
 export async function sendOne(env: Env, handle: string, m: Message): Promise<"ok" | "gone" | string> {
+  return (await trySend(env, handle, m)).result;
+}
+
+/** `retry`: it failed in a way that passes (no answer, too many at once, a server error). */
+async function trySend(env: Env, handle: string, m: Message): Promise<{ result: "ok" | "gone" | string; retry?: boolean }> {
   let error: string;
+  let retry = true;
   try {
     const res = await fetch(`${relayUrl(env)}/v1/send`, {
       method: "POST",
@@ -173,37 +193,41 @@ export async function sendOne(env: Env, handle: string, m: Message): Promise<"ok
       body: JSON.stringify({ handle, ...m }),
     });
     if (res.ok) {
-      await env.DB.prepare("UPDATE devices SET last_error = NULL WHERE /* all users: by device */ handle = ? AND last_error IS NOT NULL").bind(handle).run();
-      return "ok";
+      await env.DB.prepare("UPDATE devices SET last_error = NULL WHERE /* all users: by device */ handle = ? AND last_error IS NOT NULL").bind(handle).run()
+        .catch((e) => console.error("clearing push error", e)); // It was sent: a failure here mustn't send it again.
+      return { result: "ok" };
     }
     if (res.status === 410) {
       await env.DB.prepare("DELETE FROM devices WHERE /* all users: by device */ handle = ?").bind(handle).run();
-      return "gone";
+      return { result: "gone" };
     }
+    retry = res.status === 429 || res.status >= 500;
     error = (await res.json<{ error?: string }>().catch(() => ({}) as { error?: string })).error ?? `relay: HTTP ${res.status}`;
   } catch (err) {
     error = `relay: ${err instanceof Error ? err.message : String(err)}`;
   }
   console.error("push failed", error);
   await env.DB.prepare("UPDATE devices SET last_error = ? WHERE /* all users: by device */ handle = ?").bind(error.slice(0, 300), handle).run();
-  return error;
+  return { result: error, retry };
 }
 
 /**
  * A device turning notifications on. The handle comes from the relay and only that device knows
- * it, so a device signed in as someone new (a shared iPad) moves to them.
+ * it, so a device signed in as someone new (a shared iPad) moves to them. With `session` (the hash
+ * of the session token it signed in with), signing out forgets the device.
  */
-export async function saveDevice(db: D1Database, uid: Uid, handle: string, name: string | null, prefs: DevicePrefs) {
+export async function saveDevice(db: D1Database, uid: Uid, handle: string, name: string | null, prefs: DevicePrefs, session?: string) {
   const ts = now();
   await db.batch([
     // Notifications held for quiet hours belong to whoever the device was signed in as.
     db.prepare("DELETE FROM pending_notifications WHERE handle IN (SELECT handle FROM devices WHERE handle = ? AND user_id != ?)").bind(handle, uid),
     db
       .prepare(
-        `INSERT INTO devices (user_id, handle, name, prefs, created_at, updated_at) VALUES (?,?,?,?,?,?)
-         ON CONFLICT (handle) DO UPDATE SET user_id = excluded.user_id, name = excluded.name, prefs = excluded.prefs, updated_at = excluded.updated_at`,
+        `INSERT INTO devices (user_id, handle, name, prefs, session_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT (handle) DO UPDATE SET user_id = excluded.user_id, name = excluded.name, prefs = excluded.prefs,
+           session_hash = excluded.session_hash, updated_at = excluded.updated_at`,
       )
-      .bind(uid, handle, name, JSON.stringify(prefs), ts, ts),
+      .bind(uid, handle, name, JSON.stringify(prefs), session ?? null, ts, ts),
   ]);
 }
 

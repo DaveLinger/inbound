@@ -59,18 +59,8 @@ export function bearerToken(req: Request): string | null {
   return m ? m[1]! : null;
 }
 
-/** Basic auth with the server password (any username), or the web page's cookie: the owner. */
-export async function isSignedIn(req: Request, password: string): Promise<boolean> {
-  const h = req.headers.get("authorization") ?? "";
-  if (/^basic /i.test(h)) {
-    try {
-      const decoded = atob(h.slice(6).trim());
-      const pass = decoded.slice(decoded.indexOf(":") + 1);
-      if (same(pass, password)) return true;
-    } catch {
-      // Not base64: fall through to the cookie.
-    }
-  }
+/** The web page's cookie: the owner. */
+export async function hasSessionCookie(req: Request, password: string): Promise<boolean> {
   const cookie = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="));
   return !!cookie && same(cookie.slice(COOKIE.length + 1), await sessionToken(password));
 }

@@ -11,6 +11,7 @@ import m0010 from "../../migrations/0010_email_message_id.sql";
 import m0011 from "../../migrations/0011_web_claim.sql";
 import m0012 from "../../migrations/0012_users.sql";
 import m0013 from "../../migrations/0013_people.sql";
+import m0014 from "../../migrations/0014_device_session.sql";
 
 /**
  * The migrations in /migrations, bundled into the Worker (wrangler.jsonc imports .sql files as
@@ -31,6 +32,7 @@ const MIGRATIONS: [string, string][] = [
   ["0011_web_claim.sql", m0011],
   ["0012_users.sql", m0012],
   ["0013_people.sql", m0013],
+  ["0014_device_session.sql", m0014],
 ];
 
 let done: Promise<void> | undefined;

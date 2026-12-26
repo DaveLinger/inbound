@@ -5,6 +5,7 @@
 // carrier's side is a server deploy, not an app update. Pure, so the Node tests can run it.
 import { mapText, uspsTrackUrl } from "./usps.ts";
 import type { CarrierId, ShipmentStatus, TrackingEvent, TrackingResult } from "./types.ts";
+import { saysDelivered, saysDeliveryFailed } from "./wording.ts";
 
 /** Carriers the apps can check on the carrier's own website. */
 export const WEB_CARRIERS: CarrierId[] = ["usps", "ups", "fedex"];
@@ -175,7 +176,8 @@ const UPS_NOT_FOUND = /could not locate|unable to find|not (been )?found|we don'
 function upsStatus(text: string): ShipmentStatus {
   const t = text.toLowerCase();
   if (!t) return "unknown";
-  if (t.includes("delivered") && !t.includes("not delivered")) return "delivered";
+  if (saysDelivered(t)) return "delivered";
+  if (saysDeliveryFailed(t)) return "exception";
   if (t.includes("out for delivery") || t.includes("loaded on delivery vehicle")) return "out_for_delivery";
   if (t.includes("label created") || t.includes("shipper created a label") || t.includes("label has been created")) return "label_created";
   if (/exception|delay|attempt|return(ed|ing) to|refused|damaged|incorrect address|held/.test(t)) return "exception";
@@ -185,7 +187,8 @@ function upsStatus(text: string): ShipmentStatus {
 function fedexStatus(text: string): ShipmentStatus {
   const t = text.toLowerCase();
   if (!t) return "unknown";
-  if (t.includes("delivered") && !t.includes("not delivered")) return "delivered";
+  if (saysDelivered(t)) return "delivered";
+  if (saysDeliveryFailed(t)) return "exception";
   if (t.includes("out for delivery") || t.includes("on fedex vehicle for delivery")) return "out_for_delivery";
   if (t.includes("shipment information sent") || t.includes("label created")) return "label_created";
   if (/exception|delay|attempt|return(ed|ing) to|refused|damaged|incorrect address|clearance/.test(t)) return "exception";

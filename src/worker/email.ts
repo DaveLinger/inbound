@@ -58,14 +58,14 @@ export async function parseRawEmail(raw: ArrayBuffer | ReadableStream | string, 
     subject: mail.subject ?? "",
     text: mail.text ?? "",
     html: mail.html ?? "",
-    receivedAt: mail.date ? new Date(mail.date) : new Date(),
+    receivedAt: mail.date && !Number.isNaN(Date.parse(mail.date)) ? new Date(mail.date) : new Date(),
     messageId: mail.messageId?.replace(/^<|>$/g, "").trim() || undefined,
   };
 }
 
 /** Rules, then Claude when it can help. Saves nothing; the dry-run endpoint uses it directly. */
 export async function analyzeEmail(env: Env, uid: Uid, email: InboundEmail): Promise<ParseResult> {
-  let result = parseEmail(email, { ownerName: env.OWNER_NAME });
+  let result = parseEmail(email, { ownerName: env.OWNER_NAME, timeZone: env.TIMEZONE });
   if (result.kind === "gmail_verification") return result;
 
   // Claude refines everything except clearly unrelated mail with no tracking numbers.
@@ -75,6 +75,7 @@ export async function analyzeEmail(env: Env, uid: Uid, email: InboundEmail): Pro
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
       const ai = await extractWithClaude(client, email, result, env.OWNER_NAME, (u) =>
         recordAiUsage(env.DB, uid, "email", u).catch((e) => console.error("recording AI usage failed", e)),
+        env.TIMEZONE,
       );
       if (ai) result = mergeExtraction(email, result, ai);
     } catch (err) {
@@ -86,10 +87,63 @@ export async function analyzeEmail(env: Env, uid: Uid, email: InboundEmail): Pro
   return result;
 }
 
-/** `dedupe`: skip an email already read (same Message-ID). Replays for testing leave it off. */
-/** `env` is that person's (withSettings for `uid`): their forwarder, name and keys. */
-export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts: { skipSenderCheck?: boolean; dedupe?: boolean } = {}): Promise<IngestOutcome> {
-  const emailId = crypto.randomUUID();
+interface IngestOptions {
+  skipSenderCheck?: boolean;
+  /** Skip an email already read (same Message-ID). Replays for testing leave it off. */
+  dedupe?: boolean;
+}
+
+/** How far one email got, so trying again doesn't pay Claude twice or add a package twice. */
+interface Progress {
+  emailId: string;
+  result?: ParseResult;
+  /** The package each of the result's shipments became, in order. */
+  ids: string[];
+  created: boolean;
+}
+
+/** Waits between tries when reading an email fails, in milliseconds. */
+const RETRY_WAITS = [1_000, 5_000];
+
+/**
+ * Reads an email into packages. A failure (usually the database for a moment) is tried again; if
+ * it still fails, the email is listed in Recent emails as an error and this throws.
+ * `env` is that person's (withSettings for `uid`): their forwarder, name and keys.
+ */
+export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts: IngestOptions = {}, waits = RETRY_WAITS): Promise<IngestOutcome> {
+  const progress: Progress = { emailId: crypto.randomUUID(), ids: [], created: false };
+  try {
+    return await retrying(() => tryIngest(env, uid, email, opts, progress), waits);
+  } catch (err) {
+    await logEmail(env.DB, uid, {
+      id: progress.emailId,
+      envelopeFrom: email.envelopeFrom,
+      fromHeader: `${email.fromName} <${email.fromAddress}>`,
+      subject: email.subject,
+      textBody: bodyText(email),
+      parseKind: progress.result?.parser,
+      parseResult: { ...progress.result, reason: err instanceof Error ? err.message : String(err) },
+      outcome: "error",
+      messageId: email.messageId,
+    }).catch((e) => console.error("recording the failed email failed too", e));
+    throw err;
+  }
+}
+
+async function retrying<T>(fn: () => Promise<T>, waits = RETRY_WAITS): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= waits.length) throw err;
+      console.error("email: trying again", err);
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
+
+async function tryIngest(env: Env, uid: Uid, email: InboundEmail, opts: IngestOptions, progress: Progress): Promise<IngestOutcome> {
+  const { emailId, ids } = progress;
   if (opts.dedupe && email.messageId && (await emailSeen(env.DB, uid, email.messageId)))
     return { outcome: "duplicate", emailId, shipmentIds: [], reason: "already read" };
   const log = (outcome: IngestOutcome["outcome"], result?: ParseResult, extra?: Record<string, unknown>) =>
@@ -110,7 +164,7 @@ export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts:
     return { outcome: "rejected", emailId, shipmentIds: [], reason: "untrusted sender" };
   }
 
-  const result = await analyzeEmail(env, uid, email);
+  const result = (progress.result ??= await analyzeEmail(env, uid, email));
   if (result.kind === "gmail_verification") {
     // The apps and the web page show the code and link until forwarding works (pendingGmailConfirmation).
     console.log("Gmail forwarding verification", result.verification);
@@ -129,9 +183,7 @@ export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts:
     return { outcome: "ignored", emailId, result, shipmentIds: [] };
   }
 
-  const ids: string[] = [];
-  let created = false;
-  for (const p of result.shipments) {
+  for (const p of result.shipments.slice(ids.length)) {
     let existing = p.trackingNumber
       ? await findByTracking(env.DB, uid, p.trackingNumber)
       : p.orderNumber
@@ -170,10 +222,10 @@ export async function ingestEmail(env: Env, uid: Uid, email: InboundEmail, opts:
       carrierUrl: p.trackUrl ?? null,
     });
     ids.push(s.id);
-    created = true;
+    progress.created = true;
   }
 
-  const outcome = created ? "created" : "updated";
+  const outcome = progress.created ? "created" : "updated";
   await log(outcome, result);
   return { outcome, emailId, result, shipmentIds: ids };
 }
@@ -201,7 +253,7 @@ export async function recipientUser(env: Env, to: string): Promise<Uid | null> {
 
 /** Cloudflare `email` handler entry point. */
 export async function handleEmail(message: ForwardableEmailMessage, rawEnv: Env): Promise<void> {
-  const uid = await recipientUser(rawEnv, message.to);
+  const uid = await retrying(() => recipientUser(rawEnv, message.to));
   if (uid === null) {
     message.setReject("Unknown recipient");
     return;
@@ -213,7 +265,7 @@ export async function handleEmail(message: ForwardableEmailMessage, rawEnv: Env)
     console.log(`email ${r.emailId}: ${r.outcome}`, r.shipmentIds);
     if (r.outcome === "created" || r.outcome === "updated") await notifyChanges(env).catch((e) => console.error("notify", e));
   } catch (err) {
-    // Never bounce back to Gmail (it would disable forwarding); just log.
-    console.error("email ingest failed", err);
+    // Never bounce back to Gmail (it would disable forwarding). Recent emails lists it as an error.
+    console.error("email not read", err);
   }
 }

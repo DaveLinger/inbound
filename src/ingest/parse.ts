@@ -3,6 +3,7 @@
 import { passesChecksum, trackingNumberFor } from "../carriers/checksum.ts";
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
 import type { CarrierId, ShipmentStatus } from "../carriers/types.ts";
+import { saysDeliveryFailed, withoutPendingDelivery } from "../carriers/wording.ts";
 
 export interface InboundEmail {
   envelopeFrom: string;
@@ -53,6 +54,8 @@ export interface ParseResult {
 export interface ParseOptions {
   /** The user's name, e.g. "Dave Linger". Lets the parser spot packages going to someone else. */
   ownerName?: string;
+  /** The user's time zone: which day "today" is in an email that arrives in the evening. */
+  timeZone?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,19 +172,20 @@ export function findTrackingNumbers(text: string, html: string): TrackingCandida
 // Status and dates
 
 export function statusFromText(raw: string): { status?: ShipmentStatus; text?: string } {
-  const s = raw
-    // Progress bars ("Ordered Shipped Out for delivery Delivered") list every stage.
-    .replace(/ordered\s+shipped\s+out for delivery\s+delivered/gi, " ")
-    // Future tense: "another update when it's been delivered".
-    .replace(/\b(?:when|once|after|until|before)\b[^.\n]{0,30}\bdelivered\b/gi, " ");
+  // Progress bars ("Ordered Shipped Out for delivery Delivered") list every stage.
+  const plain = raw.replace(/ordered\s+shipped\s+out for delivery\s+delivered/gi, " ");
+  const s = withoutPendingDelivery(plain);
   const rules: Array<[RegExp, ShipmentStatus, string]> = [
-    [/\bwas delivered\b|\bdelivered\b(?!\s+(?:by|on|today by))|has been delivered/i, "delivered", "Delivered"],
+    [/\bwas delivered\b|\bdelivered\b(?!\s+(?:by|on|today by|tomorrow))|has been delivered/i, "delivered", "Delivered"],
     [/out for delivery/i, "out_for_delivery", "Out for delivery"],
     [/delay|exception|delivery attempt|unable to deliver|action required|held at|returned to sender/i, "exception", "Delivery exception"],
     [/label (?:created|purchased)|shipment information (?:sent|received)|pre-shipment|ready to ship/i, "label_created", "Label created"],
     [/scheduled for delivery|on (?:the|its) way|in transit|has shipped|have shipped|shipped|arriving|expected delivery|is coming/i, "in_transit", "In transit"],
   ];
-  for (const [re, status, text] of rules) if (re.test(s)) return { status, text };
+  for (const [re, status, text] of rules) {
+    if (re.test(s)) return { status, text };
+    if (status === "delivered" && saysDeliveryFailed(plain)) return { status: "exception", text: "Delivery exception" };
+  }
   return {};
 }
 
@@ -190,6 +194,17 @@ const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 function ymd(d: Date): string {
   return d.toISOString().slice(0, 10);
+}
+
+/** Noon UTC on the calendar day it is in `tz` at `d`, so day arithmetic and ymd() give the user's days. */
+function localNoon(d: Date, tz = "America/New_York"): Date {
+  let day: string;
+  try {
+    day = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+  } catch {
+    day = ymd(d); // not a time zone we know
+  }
+  return new Date(`${day}T12:00:00Z`);
 }
 
 /** Picks the year that puts month/day nearest to (and not long before) `ref`. */
@@ -329,10 +344,24 @@ export function amazonTrackUrl(text: string): string | undefined {
  * later, so its "Arriving today" means the day of the original, named in the forwarded header.
  */
 export function referenceDate(email: Pick<InboundEmail, "text" | "receivedAt">): Date {
+  return forwardedDate(email)?.date ?? email.receivedAt;
+}
+
+/** The forwarded header's date. Most name no zone ("Tue, Nov 24, 2026 at 9:05 PM"): that clock time is kept as UTC. */
+function forwardedDate(email: Pick<InboundEmail, "text" | "receivedAt">): { date: Date; zoned: boolean } | undefined {
   const m = /-{5,}\s*Forwarded message\s*-{5,}[\s\S]{0,400}?^Date:\s*([^\n]+)$/im.exec(email.text ?? "");
-  if (!m) return email.receivedAt;
-  const d = new Date((m[1] ?? "").replace(/\s+at\s+/i, " ").trim());
-  return !isNaN(d.getTime()) && d.getTime() < email.receivedAt.getTime() ? d : email.receivedAt;
+  if (!m) return undefined;
+  const s = m[1]!.replace(/\s+at\s+/i, " ").trim();
+  const zoned = /(?:[+-]\d{2}:?\d{2}|\b(?:GMT|UTC|[ECMP][SD]T)|\dZ)(?:\s*\([^)]*\))?$/i.test(s);
+  const date = new Date(zoned ? s : `${s} UTC`);
+  return !isNaN(date.getTime()) && date.getTime() < email.receivedAt.getTime() ? { date, zoned } : undefined;
+}
+
+/** The day (YYYY-MM-DD) "today" means in an email, where the user is. */
+export function referenceDay(email: Pick<InboundEmail, "text" | "receivedAt">, timeZone?: string): string {
+  const f = forwardedDate(email);
+  // A clock time with no zone already names the day.
+  return ymd(f && !f.zoned ? f.date : localNoon(f?.date ?? email.receivedAt, timeZone));
 }
 
 /** The shipmentId in an Amazon progress-tracker URL, if any. */
@@ -422,12 +451,12 @@ function giftRecipient(body: string, ownerName?: string): string | undefined {
  * "Expected 1-2 Days" with an "Estimated Delivery on" date, "Awaiting From Sender", "Outbound"),
  * and the digest's own date is not an ETA. Read section by section; Claude isn't needed.
  */
-function informedDelivery(email: InboundEmail, body: string): ParseResult | undefined {
+function informedDelivery(email: InboundEmail, body: string, opts: ParseOptions): ParseResult | undefined {
   if (!/informeddelivery\.usps\.com$/i.test(email.fromAddress)) return undefined;
   const text = email.html ? htmlToText(email.html) : body;
   // "Today's Deliveries: 12/02/2026" in the text part; the receive date otherwise.
   const dm = /Today's Deliveries:\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i.exec(`${body}\n${text}`);
-  const ref = dm ? new Date(Date.UTC(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2]), 12)) : email.receivedAt;
+  const ref = dm ? new Date(Date.UTC(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2]), 12)) : localNoon(email.receivedAt, opts.timeZone);
   const today = dm ? `${dm[3]}-${dm[1]!.padStart(2, "0")}-${dm[2]!.padStart(2, "0")}` : ymd(ref);
 
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -488,7 +517,7 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
 
   const pirate = pirateShipReceipt(email, body, opts) ?? pirateShipNotice(email, body, opts);
   if (pirate) return pirate;
-  const digest = informedDelivery(email, body);
+  const digest = informedDelivery(email, body, opts);
   if (digest) return digest;
 
   // Some senders (USPS Informed Delivery) keep tracking numbers only in the HTML part.
@@ -499,7 +528,7 @@ export function parseEmail(email: InboundEmail, opts: ParseOptions = {}): ParseR
   // The subject is the sender's own summary, so it wins over body text.
   const fromSubject = statusFromText(email.subject);
   const { status, text: statusText } = fromSubject.status ? fromSubject : statusFromText(head);
-  const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, referenceDate(email));
+  const eta = status === "delivered" ? undefined : etaFromText(`${email.subject}\n${body}`, new Date(`${referenceDay(email, opts.timeZone)}T12:00:00Z`));
   let { direction, category } = categorize(email.subject, body, `${email.fromName} ${from}`);
   const giftTo = direction === "inbound" ? giftRecipient(body, opts.ownerName) : undefined;
   if (giftTo) {

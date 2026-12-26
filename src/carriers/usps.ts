@@ -1,6 +1,7 @@
 // USPS Tracking API v3r2 — https://developers.usps.com/trackingv3r2
 // Auth: OAuth2 client credentials (JSON body). Web Tools was retired 2026-01-25.
 import { TokenCache, joinLocation, readJson } from "./http.ts";
+import { saysDelivered, saysDeliveryFailed } from "./wording.ts";
 import {
   CarrierError,
   type CarrierAdapter,
@@ -17,7 +18,8 @@ export function mapText(text?: string): ShipmentStatus {
   const t = (text ?? "").toLowerCase();
   if (!t) return "unknown";
   if (t.includes("out for delivery")) return "out_for_delivery";
-  if (t.includes("delivered") && !t.includes("not delivered")) return "delivered";
+  if (saysDelivered(t)) return "delivered";
+  if (saysDeliveryFailed(t)) return "exception";
   if (t.includes("pre-shipment") || t.includes("label created") || t.includes("shipping label") || t.includes("awaiting item"))
     return "label_created";
   if (t.includes("alert") || t.includes("return to sender") || t.includes("undeliverable") ||

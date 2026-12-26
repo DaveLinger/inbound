@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const PER_PERSON = ["shipments", "emails", "devices", "ai_usage", "settings", "client_state", "notify_state", "sessions", "invites"];
 const TOUCHES = new RegExp(String.raw`\b(from|update|into|join)\s+(?:or\s+\w+\s+)?(${PER_PERSON.join("|")})\b`, "i");
@@ -49,14 +50,14 @@ function literals(src: string): string[] {
   return out;
 }
 
-const DIR = new URL("../src/worker/", import.meta.url);
+const DIR = join(import.meta.dirname, "../src/worker");
 // ui.ts is the web page (no SQL); the rest talk to D1.
 const files = readdirSync(DIR).filter((f) => f.endsWith(".ts") && f !== "ui.ts");
 
 test("every query on a per-person table filters by person", () => {
   const missing: string[] = [];
   for (const f of files) {
-    for (const lit of literals(readFileSync(new URL(f, DIR), "utf8"))) {
+    for (const lit of literals(readFileSync(join(DIR, f), "utf8"))) {
       if (!TOUCHES.test(lit) || !/\b(select|update|insert|delete)\b/i.test(lit)) continue;
       if (/\buser_id\b/.test(lit) || lit.includes("/* all users")) continue;
       missing.push(`${f}: ${lit.replace(/\s+/g, " ").slice(0, 140)}`);

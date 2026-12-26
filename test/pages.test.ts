@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { amazonDay, amazonHandoff, amazonUpdate, amazonUpdateEmpty, amazonWindow, parsePageRead, parsePageReads, toWebPage, type PageRead } from "../src/pages/read.ts";
 import { PROFILES, profileForUrl, profilesTag } from "../src/pages/profiles.ts";
 import { readWebPage } from "../src/carriers/web-read.ts";
@@ -163,6 +164,6 @@ test("carrier reads go through the same parsers as before", () => {
 test("the app's test fixture has the current profiles", () => {
   // The app's PageReaderTests run the real reader on made-up pages with these. To refresh:
   // node --import ./test/setup.mjs --input-type=module -e 'import { PROFILES } from "./src/pages/profiles.ts"; import { writeFileSync } from "node:fs"; writeFileSync("apps/Inbound/InboundTests/profiles.json", JSON.stringify({ profiles: PROFILES }, null, 1) + "\n");'
-  const fixture = JSON.parse(readFileSync(new URL("../apps/Inbound/InboundTests/profiles.json", import.meta.url), "utf8"));
+  const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../apps/Inbound/InboundTests/profiles.json"), "utf8"));
   assert.deepEqual(fixture, JSON.parse(JSON.stringify({ profiles: PROFILES })));
 });

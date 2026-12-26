@@ -52,6 +52,25 @@ final class Push {
         #endif
     }
 
+    /// Signing out: this device gets no more notifications. Apple is told to stop first, which
+    /// works offline too; then the server (as the account signing out) forgets the device.
+    func stop(_ api: APIClient) async {
+        let pending = syncTask
+        pending?.cancel()
+        syncTask = nil
+        token = nil
+        lastSent = nil
+        #if os(iOS)
+        UIApplication.shared.unregisterForRemoteNotifications()
+        #else
+        NSApplication.shared.unregisterForRemoteNotifications()
+        #endif
+        // A registration already on its way to the server lands first, so this undoes it.
+        await pending?.value
+        guard let handle = defaults.string(forKey: "push.handle"), let body = try? JSONEncoder().encode(["handle": handle]) else { return }
+        _ = try? await api.send("POST", "/api/devices/remove", body: body)
+    }
+
     // MARK: From the app delegate
 
     func didRegister(_ deviceToken: Data) {

@@ -127,9 +127,12 @@ final class AppModel {
     var signedInWithToken: Bool { Keychain.read("password")?.hasPrefix("inb_") == true }
 
     func signOut() {
-        // A session token is signed out on the server too, so it stops working anywhere it was copied.
-        if let c = client, c.password.hasPrefix("inb_") {
-            Task { try? await c.send("POST", "/api/auth/logout") }
+        if let c = client {
+            Task {
+                await Push.shared.stop(c)
+                // A session token is signed out on the server too, so it stops working anywhere it was copied.
+                if c.password.hasPrefix("inb_") { _ = try? await c.send("POST", "/api/auth/logout") }
+            }
         }
         Keychain.delete("password")
         UserDefaults.standard.removeObject(forKey: "serverFeatures")

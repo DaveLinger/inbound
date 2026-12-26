@@ -518,6 +518,43 @@ export async function updateShipment(
   return getShipment(db, uid, id);
 }
 
+/**
+ * The package's number or carrier changed, so tracking starts over: who was looking it up is
+ * forgotten (17TRACK has to be told about the new number) and, when it already had a number,
+ * so is everything learned from the old one. An archived package keeps what it shows.
+ */
+export async function restartTracking(db: D1Database, s: Shipment): Promise<void> {
+  const stmts = [
+    db
+      .prepare(
+        `UPDATE shipments SET aggregator = NULL, last_poll_error = NULL, client_checked_at = NULL, client_error = NULL, client_claim_until = NULL
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(s.id, s.user_id),
+  ];
+  if (s.carrier && s.tracking_number && !s.archived_at) {
+    stmts.push(
+      db.prepare("DELETE FROM events WHERE shipment_id = (SELECT id FROM shipments WHERE id = ? AND user_id = ?) AND source = 'carrier'").bind(s.id, s.user_id),
+      // Emails and Amazon said what they said about the package itself, so their latest word stands,
+      // except "delivered": that would stop the new number from being looked up.
+      db
+        .prepare(
+          `UPDATE shipments SET
+             status = COALESCE((SELECT e.status FROM events e WHERE e.shipment_id = shipments.id AND e.status != 'delivered'
+                                ORDER BY julianday(e.timestamp) DESC LIMIT 1), 'unknown'),
+             status_text = NULL, delivered_at = NULL, last_location = NULL, last_event_at = NULL,
+             eta_date = CASE WHEN eta_source = 'carrier' THEN NULL ELSE eta_date END,
+             eta_window = CASE WHEN eta_source = 'carrier' THEN NULL ELSE eta_window END,
+             eta_source = CASE WHEN eta_source = 'carrier' THEN NULL ELSE eta_source END,
+             carrier_url = CASE WHEN carrier_url LIKE '%amazon.com%' THEN carrier_url ELSE NULL END
+           WHERE id = ? AND user_id = ?`,
+        )
+        .bind(s.id, s.user_id),
+    );
+  }
+  await db.batch(stmts);
+}
+
 export async function deleteShipment(db: D1Database, uid: Uid, id: string): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM events WHERE shipment_id = (SELECT id FROM shipments WHERE id = ? AND user_id = ?)").bind(id, uid),
@@ -705,13 +742,13 @@ export interface EmailLog {
   messageId?: string;
 }
 
-/** Already read this email (same Message-ID)? */
+/** Already read this email (same Message-ID)? One that failed can be read again. */
 export async function emailSeen(db: D1Database, uid: Uid, messageId: string): Promise<boolean> {
-  return !!(await db.prepare("SELECT 1 FROM emails WHERE user_id = ? AND message_id = ? LIMIT 1").bind(uid, messageId).first());
+  return !!(await db.prepare("SELECT 1 FROM emails WHERE user_id = ? AND message_id = ? AND outcome != 'error' LIMIT 1").bind(uid, messageId).first());
 }
 
 export async function logEmail(db: D1Database, uid: Uid, e: EmailLog) {
-  await db
+  const row = db
     .prepare(
       `INSERT INTO emails (user_id, id, received_at, envelope_from, from_header, subject, text_body, parse_kind, parse_result, outcome, message_id)
        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
@@ -728,8 +765,12 @@ export async function logEmail(db: D1Database, uid: Uid, e: EmailLog) {
       e.parseResult === undefined ? null : JSON.stringify(e.parseResult),
       e.outcome,
       e.messageId ?? null,
-    )
-    .run();
+    );
+  // Read at last, or failed again: the earlier failure's line goes.
+  await db.batch([
+    ...(e.messageId ? [db.prepare("DELETE FROM emails WHERE user_id = ? AND message_id = ? AND outcome = 'error'").bind(uid, e.messageId)] : []),
+    row,
+  ]);
 }
 
 /** Active packages whose last carrier lookup or app read failed: the Debug screen's error list. */

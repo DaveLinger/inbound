@@ -27,7 +27,7 @@ test("a 17TRACK package gets a page read when it has no date or no recent scan",
 test("an Amazon box merges into the carrier's package only from a one-box page", () => {
   const box = "https://www.amazon.com/progress-tracker/package?orderId=111-1111111-1111111&shipmentId=Abc&packageIndex=0";
   const order = "https://www.amazon.com/your-orders/order-details?orderID=111-1111111-1111111";
-  const fresh = { direction: "inbound", archived_at: null, created_at: new Date().toISOString() };
+  const fresh = { direction: "inbound" as const, archived_at: null, created_at: new Date().toISOString() };
   assert.equal(canMerge({ carrier_url: box, tracking_number: null }, fresh), true);
   // An order page can list several boxes.
   assert.equal(canMerge({ carrier_url: order, tracking_number: null }, fresh), false);

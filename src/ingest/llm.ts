@@ -6,7 +6,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { passesChecksum } from "../carriers/checksum.ts";
 import { detectCarriers, normalizeTrackingNumber } from "../carriers/detect.ts";
-import { bodyText, referenceDate, type InboundEmail, type ParseResult, type ParsedShipment } from "./parse.ts";
+import { bodyText, referenceDate, referenceDay, type InboundEmail, type ParseResult, type ParsedShipment } from "./parse.ts";
 
 const MODEL = "claude-haiku-5-5";
 // Merchant emails are mostly boilerplate after the first few screens. 40k chars
@@ -76,12 +76,16 @@ export function usageCost(model: string, u: Anthropic.Usage): ClaudeUsage {
   return { model, inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadTokens: read, cacheWriteTokens: write, costUsd: cost };
 }
 
+/** "Thursday 2026-12-10": the user's own day, so "tomorrow" is counted from the right one. */
+const dayName = (ymd: string) => `${new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} ${ymd}`;
+
 export async function extractWithClaude(
   client: Anthropic,
   email: InboundEmail,
   hints: ParseResult,
   ownerName?: string,
   onUsage?: (u: ClaudeUsage) => void | Promise<void>,
+  timeZone = "America/New_York",
 ): Promise<ClaudeExtraction | null> {
   let body = bodyText(email);
   let truncatedNote = "";
@@ -101,9 +105,9 @@ export async function extractWithClaude(
         role: "user",
         content:
           (ownerName ? `The user is ${ownerName}.\n` : "") +
-          `Received: ${email.receivedAt.toISOString()}\n` +
+          `Received: ${dayName(referenceDay({ text: "", receivedAt: email.receivedAt }, timeZone))}\n` +
           (referenceDate(email) !== email.receivedAt
-            ? `Forwarded by hand; the original was sent ${referenceDate(email).toISOString()}. Read "today"/"tomorrow" against that date.\n`
+            ? `Forwarded by hand; the original was sent ${dayName(referenceDay(email, timeZone))}. Read "today"/"tomorrow" against that date.\n`
             : "") +
           `From: ${email.fromName} <${email.fromAddress}>\n` +
           `Subject: ${email.subject}\n` +
@@ -141,6 +145,8 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
     // A number-less entry lines up with the rules' number-less placeholder, if any.
     const prev = n ? byNumber.get(n) : base.shipments.find((s) => !s.trackingNumber);
     if (n) byNumber.delete(n);
+    // A wrong "delivered" ends tracking, so the rules' reading of one stands only if Claude agrees.
+    const notDelivered = prev?.status === "delivered" && !!a.status && a.status !== "delivered";
 
     out.push({
       trackingNumber: n,
@@ -159,8 +165,8 @@ export function mergeExtraction(email: InboundEmail, base: ParseResult, ai: Clau
           : a.direction === "inbound" && a.category !== "gift" && a.category !== "warranty"
           ? undefined
           : (a.category ?? prev?.category),
-      status: prev?.status ?? a.status ?? undefined,
-      statusText: prev?.statusText,
+      status: (notDelivered ? undefined : prev?.status) ?? a.status ?? undefined,
+      statusText: notDelivered ? undefined : prev?.statusText,
       trackUrl: prev?.trackUrl,
       etaDate: prev?.etaDate ?? (a.eta_date && /^\d{4}-\d{2}-\d{2}$/.test(a.eta_date) ? a.eta_date : undefined),
       confidence: n && a.item_name ? "high" : n ? "medium" : "low",

@@ -1,5 +1,5 @@
 {
-  // Worker + shared code. The Node CLI and tests use tsconfig.node.json.
+  // Worker + shared code. tsconfig.node.json adds the Node CLI and the tests.
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",

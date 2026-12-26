@@ -24,6 +24,7 @@ import {
   aiSpend,
   packagesWithErrors,
   recentEmails,
+  restartTracking,
   updateShipment,
   lastEmailFrom,
   serviceProblems,
@@ -45,7 +46,7 @@ import { lookupImportedOnce, pickupRule, pollDue, pollOne } from "./poll.ts";
 import { PAGE } from "./ui.ts";
 import { trackingNote } from "./tracking-note.ts";
 import { detectService, safeZone } from "./notify-core.ts";
-import { basicPassword, bearerToken, clearedCookie, gmailToken, gmailTokenMatches, isSignedIn, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
+import { basicPassword, bearerToken, clearedCookie, gmailToken, gmailTokenMatches, hasSessionCookie, loginPage, passwordMatches, sessionCookie } from "./auth.ts";
 import {
   addPerson,
   createInvite,
@@ -73,6 +74,7 @@ import { GMAIL_SCRIPT_SENDER, gmailScript } from "./gmail-script.ts";
 import { AppleError, DEFAULT_AUDIENCE, verifyAppleToken } from "./apple.ts";
 import serverVersion from "../../server-version.json";
 import { describeSettings, saveSettings, SettingsError, withSettings } from "./settings.ts";
+import { mustWait, WAIT_MESSAGE, wrongPassword } from "./guessing.ts";
 import { deviceCount, markSeen, notifyChanges, ownsDevice, parsePrefs, relayUrl, removeDevice, saveDevice, sendOne } from "./notify.ts";
 
 const CARRIERS: CarrierId[] = ["ups", "fedex", "usps"];
@@ -88,15 +90,17 @@ app.get("/health", (c) => c.text("ok"));
 
 // The web page's own sign-in. The apps never come here: they send the password on every request.
 app.get("/login", async (c) => {
-  if (c.env.APP_PASSWORD && (await isSignedIn(c.req.raw, c.env.APP_PASSWORD))) return c.redirect("/");
+  if (c.env.APP_PASSWORD && (await hasSessionCookie(c.req.raw, c.env.APP_PASSWORD))) return c.redirect("/");
   return c.html(loginPage(), 200, { "Cache-Control": "no-store" });
 });
 
 app.post("/login", async (c) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
+  if (mustWait(c.req.raw)) return c.html(loginPage(WAIT_MESSAGE), 429, { "Cache-Control": "no-store" });
   const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
   const given = typeof form.password === "string" ? form.password : "";
   if (!passwordMatches(given, c.env.APP_PASSWORD)) {
+    await wrongPassword(c.env, c.req.raw, given);
     // A moment's pause makes guessing slow.
     await new Promise((r) => setTimeout(r, 600));
     return c.html(loginPage("That password didn't work."), 401, { "Cache-Control": "no-store" });
@@ -187,23 +191,29 @@ app.post("/api/auth/apple", async (c) => {
 /**
  * Who's asking. The owner: the server password (basic auth, any username) or the web page's
  * cookie. Anyone else: a session token (Bearer), or a password the server generated for them.
+ * "wait": too many wrong passwords from there, so this one wasn't looked at.
  */
-async function signedIn(req: Request, env: Env): Promise<{ uid: Uid; session?: string } | null> {
-  if (await isSignedIn(req, env.APP_PASSWORD!)) return { uid: OWNER };
+async function signedIn(req: Request, env: Env): Promise<{ uid: Uid; session?: string } | "wait" | null> {
+  if (await hasSessionCookie(req, env.APP_PASSWORD!)) return { uid: OWNER };
   const token = bearerToken(req);
   if (token) {
     const s = await personBySession(env.DB, token);
     return s ? { uid: s.uid, session: s.hash } : null;
   }
   const given = basicPassword(req);
-  const uid = given ? await personByPassword(env.DB, given) : null;
-  return uid ? { uid } : null;
+  if (!given) return null;
+  if (mustWait(req)) return "wait";
+  const uid = passwordMatches(given, env.APP_PASSWORD!) ? OWNER : await personByPassword(env.DB, given);
+  if (uid) return { uid };
+  await wrongPassword(env, req, given);
+  return null;
 }
 
 // Everything else needs signing in.
 app.use("*", async (c, next) => {
   if (!c.env.APP_PASSWORD) return c.text("APP_PASSWORD is not configured", 503);
   const who = await signedIn(c.req.raw, c.env);
+  if (who === "wait") return c.json({ error: WAIT_MESSAGE }, 429, { "Retry-After": "60" });
   if (who) {
     c.set("uid", who.uid);
     if (who.session) c.set("session", who.session);
@@ -392,8 +402,14 @@ app.post("/api/shipments", async (c) => {
 app.patch("/api/shipments/:id", async (c) => {
   const uid = c.var.uid;
   const patch = await c.req.json<Partial<Record<EditableField, string | number | null>>>();
+  const before = await getShipment(c.env.DB, uid, c.req.param("id"));
+  if (!before) return c.json({ error: "not found" }, 404);
   if (patch.tracking_number) {
-    patch.tracking_number = normalizeTrackingNumber(String(patch.tracking_number));
+    let number = normalizeTrackingNumber(String(patch.tracking_number));
+    // A label barcode is tracked by the number it carries, as when adding.
+    const carrier = (patch.carrier === undefined ? before.carrier : patch.carrier) as CarrierId | null;
+    if (carrier && CARRIERS.includes(carrier) && passesChecksum(carrier, number)) number = trackingNumberFor(carrier, number);
+    patch.tracking_number = number;
     // One package per number, as when adding.
     const other = await findByTracking(c.env.DB, uid, patch.tracking_number);
     if (other && other.id !== c.req.param("id")) {
@@ -415,12 +431,13 @@ app.patch("/api/shipments/:id", async (c) => {
   if (patch.needs_review === undefined) patch.needs_review = 0;
   // A new number or carrier starts tracking over: check it now, through the usual carrier → 17TRACK → apps order.
   // (The edit forms send every field, so only a real change counts.)
-  const before = await getShipment(c.env.DB, uid, c.req.param("id"));
-  if (!before) return c.json({ error: "not found" }, 404);
   const retrack =
     ((!!patch.tracking_number && patch.tracking_number !== before.tracking_number) ||
       (patch.carrier !== undefined && patch.carrier !== null && patch.carrier !== before.carrier));
-  if (retrack) patch.next_poll_at = new Date().toISOString();
+  if (retrack) {
+    if (patch.carrier !== null) patch.next_poll_at = new Date().toISOString();
+    await restartTracking(c.env.DB, before);
+  }
   let s = await updateShipment(c.env.DB, uid, before.id, patch);
   if (s && retrack && s.carrier && s.tracking_number && !s.archived_at) {
     await pollOne(c.env.DB, c.env, s);
@@ -798,7 +815,7 @@ app.put("/api/devices", async (c) => {
   const prefs = parsePrefs(b.prefs);
   if (typeof b.handle !== "string" || b.handle.length < 20 || b.handle.length > 600) return c.json({ error: "handle is required" }, 400);
   if (!prefs) return c.json({ error: "prefs is required" }, 400);
-  await saveDevice(c.env.DB, c.var.uid, b.handle, typeof b.name === "string" ? b.name.slice(0, 100) : null, prefs);
+  await saveDevice(c.env.DB, c.var.uid, b.handle, typeof b.name === "string" ? b.name.slice(0, 100) : null, prefs, c.var.session);
   return c.json({ ok: true, prefs });
 });
 

@@ -23,6 +23,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // At most 10 wrong passwords a minute from one address (src/worker/guessing.ts).
+  "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     "CARRIER_ENV": "production",
     "TIMEZONE": "America/New_York"

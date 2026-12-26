@@ -1,5 +1,5 @@
 # Keeps your copy of Inbound current. Once a day it brings in the latest code from
-# DaveLinger/inbound and commits it; Cloudflare then redeploys your Worker, and the Worker
+# DaveLinger/inbound that passed its tests (the `stable` branch) and commits it; Cloudflare then redeploys your Worker, and the Worker
 # applies any database changes itself. Your wrangler.jsonc (your Worker's name, database and
 # settings) and these workflow files are left as they are; every other file is replaced.
 #
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Bring in the latest Inbound
         run: |
-          git fetch --no-tags --depth=1 https://github.com/DaveLinger/inbound.git main
+          git fetch --no-tags --depth=1 https://github.com/DaveLinger/inbound.git stable
           upstream=$(git rev-parse FETCH_HEAD)
           # Make every file match upstream, then put back what's yours.
           git read-tree -u --reset FETCH_HEAD

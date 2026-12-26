@@ -78,7 +78,7 @@ test("a hand-forwarded Amazon email: redirect links unwrap, and today means the 
     subject: "Fwd: Shipped 1 item: Household Supplies", text, receivedAt: new Date("2026-12-01T22:09:45Z"),
   });
   assert.equal(referenceDate(fwd).toISOString().slice(0, 10), "2026-11-24");
-  const s = parseEmail(fwd).shipments[0];
+  const s = parseEmail(fwd).shipments[0]!;
   assert.equal(s.trackUrl, "https://www.amazon.com/progress-tracker/package?orderId=113-9045958-3058633&shipmentId=Nt0W9TdcS&packageIndex=0");
   assert.equal(s.etaDate, "2026-11-24");
 });

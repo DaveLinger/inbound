@@ -272,6 +272,11 @@ function single(e: NotifyEvent, tz: string, now: Date): Message {
  * with `combine`, everything else that happened together becomes one summary.
  */
 export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date()): Message[] {
+  return composeWithEvents(events, p, now).map((x) => x.message);
+}
+
+/** The same, with the events each notification tells of, so one that couldn't be sent can wait. */
+export function composeWithEvents(events: NotifyEvent[], p: DevicePrefs, now = new Date()): { message: Message; events: NotifyEvent[] }[] {
   // A package that changed twice while you weren't listening: only its latest news matters.
   const latest = new Map<string, NotifyEvent>();
   for (const e of events) latest.set(e.shipmentId ?? (e.kind === "service" ? e.title : e.kind), e);
@@ -279,16 +284,17 @@ export function compose(events: NotifyEvent[], p: DevicePrefs, now = new Date())
   const tz = p.timeZone;
   const alone = list.filter((e) => e.kind === "problem" || e.kind === "amazon" || e.kind === "service" || !p.combine);
   const rest = list.filter((e) => !alone.includes(e));
-  const out = alone.map((e) => single(e, tz, now));
-  if (rest.length === 1) out.push(single(rest[0]!, tz, now));
+  const out = alone.map((e) => ({ message: single(e, tz, now), events: [e] }));
+  if (rest.length === 1) out.push({ message: single(rest[0]!, tz, now), events: rest });
   else if (rest.length > 1) {
     const kinds = new Set(rest.map((e) => e.kind));
     const sameKind = kinds.size === 1;
-    out.push({
+    const message: Message = {
       title: sameKind ? GROUP_TITLE[rest[0]!.kind](rest.length) : `${rest.length} package updates`,
       body: sameKind ? rest.map((e) => e.title).join(", ") : rest.map((e) => `${SHORT[e.kind]}: ${e.title}`).join("\n"),
       threadId: "inbound",
-    });
+    };
+    out.push({ message, events: rest });
   }
   return out;
 }

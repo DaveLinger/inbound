@@ -99,7 +99,7 @@ test("removing someone signs them out and stops their lookups; restoring brings 
   const pw = (await setPassword(db, p.id, true))!;
   const token = await startSession(db, p.id, null);
   const invite = await createInvite(db, p.id);
-  const pkg = await createShipment(db, p.id, { title: "box", carrier: "ups", trackingNumber: "1Z999AA10000000009", createdVia: "manual" });
+  const pkg = await createShipment(db, p.id, { title: "box", carrier: "ups", trackingNumber: "1Z999AA10000000009", createdVia: "app" });
   shim.sqlite.prepare("UPDATE shipments SET next_poll_at = '2000-01-01T00:00:00Z', aggregator = NULL WHERE id = ?").run(pkg.id);
   assert.ok((await dueShipments(db, 50)).some((s) => s.id === pkg.id));
 
@@ -119,7 +119,7 @@ test(`removed people are deleted after ${REMOVE_AFTER_DAYS} days, and nobody els
   const gone = await addPerson(db, "Gone", DOMAIN);
   const recent = await addPerson(db, "Recent", DOMAIN);
   for (const p of [gone, recent]) {
-    await createShipment(db, p.id, { title: "box", createdVia: "manual" });
+    await createShipment(db, p.id, { title: "box", createdVia: "app" });
     await startSession(db, p.id, null);
   }
   await disablePerson(db, gone.id);
