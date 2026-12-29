@@ -54,6 +54,9 @@ struct RootView: View {
             }
         }
         .sheet(item: Binding(get: { model.pendingJoin }, set: { model.pendingJoin = $0 })) { JoinView(join: $0) }
+        .sheet(item: Binding(get: { model.editing }, set: { model.editing = $0 })) { s in
+            EditPackageView(s: s) { Task { await model.loadDetail(s.id) } }
+        }
         .onChange(of: phase) { _, now in
             if now == .active, model.isConfigured {
                 Task {

@@ -293,6 +293,7 @@ extension View {
                 }
             }
             .contextMenu {
+                Button { model.editing = s } label: { Label("Edit", systemImage: "pencil") }
                 if !s.isDelivered {
                     Button { Task { await model.markDelivered(s.id) } } label: { Label("Mark Delivered", systemImage: "checkmark") }
                 }

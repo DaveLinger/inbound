@@ -573,8 +573,17 @@ export async function applyTracking(
   const ts = now();
   // Two sources for one package (17TRACK and the carrier's page): an older copy than the one
   // saved doesn't replace it, it only counts as a poll.
-  const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => eventMs(e.timestamp, TZ)));
-  if (s.last_event_at && Number.isFinite(newest) && newest < eventMs(s.last_event_at, TZ)) {
+  // To the minute: the carriers' pages leave the seconds out.
+  const minute = (ts: string) => Math.floor(eventMs(ts, TZ) / 60_000);
+  const newest = Math.max(...r.events.filter((e) => e.timestamp).map((e) => minute(e.timestamp)));
+  const saved = s.last_event_at ? minute(s.last_event_at) : -Infinity;
+  // Same newest scan, read differently: UPS's page says "Delayed" where 17TRACK says "in transit".
+  // The carrier's own page wins, or the package flips at every check and notifies each time.
+  // (A page's scan times have no zone; 17TRACK's always do.)
+  const fromPage = (r.raw as { source?: string } | undefined)?.source === "web";
+  const pageSaved = !!s.client_checked_at && !!s.last_event_at && !/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(s.last_event_at);
+  const secondhand = s.aggregator === "17track" && !fromPage && pageSaved && newest === saved && STAGE[r.status] <= STAGE[s.status];
+  if (Number.isFinite(newest) && (newest < saved || secondhand)) {
     await db
       .prepare("UPDATE shipments SET last_polled_at = ?, last_poll_error = NULL, next_poll_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
       .bind(ts, nextPollAt, ts, s.id, s.user_id)

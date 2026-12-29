@@ -29,6 +29,8 @@ final class AppModel {
     /// Set by the empty list's button: Settings opens at the forwarding address.
     var jumpToForwarding = false
     var showingAdd = false
+    /// The package being edited from a list's right-click menu.
+    var editing: Shipment?
     /// A package a widget was tapped for; the Packages screen opens it.
     var openPackage: String?
     /// A copied tracking number, offered as a new package (identified by the clipboard's change count).
@@ -400,7 +402,8 @@ final class AppModel {
     }
 
     func detect(_ number: String) async -> CarrierGuess? {
-        guard let q = number.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        // Everything encoded: a pasted link has its own "&" and "=".
+        guard let q = number.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return try? await client?.get("/api/detect?n=\(q)")
     }
 

@@ -796,7 +796,7 @@ function showAdd() {
   editing = false; selected = null; enterDetail(); renderList(); $("#detail").className = "";
   $("#detail").innerHTML = "<h2>Add a package</h2>" +
     '<form class="add" id="addForm">' +
-    '<div class="tn"><input name="tracking_number" placeholder="Tracking number" autocomplete="off"><span class="hint" id="tnHint"></span></div>' +
+    '<div class="tn"><input name="tracking_number" placeholder="Tracking number or link" autocomplete="off"><span class="hint" id="tnHint"></span></div>' +
     '<input name="title" placeholder="Name (e.g. Drill bits)">' +
     '<select name="direction"><option value="inbound">Coming to me</option><option value="outbound">Sent by me</option></select>' +
     '<select name="category"><option value="">Category (optional)</option><option>return</option><option>sale</option><option>gift</option><option>warranty</option><option>personal</option><option>other</option></select>' +

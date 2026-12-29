@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
-import { detectCarriers, normalizeTrackingNumber, type CarrierId } from "../carriers/index.ts";
+import type { CarrierId } from "../carriers/index.ts";
+import { readPasted } from "../carriers/pasted.ts";
 import { passesChecksum, trackingNumberFor } from "../carriers/checksum.ts";
 import {
   createShipment,
@@ -355,25 +356,29 @@ app.get("/api/shipments/:id", async (c) => {
 });
 
 // Live carrier hint for the add form: candidates by number shape, and which one
-// (if any) the check digit confirms.
+// (if any) the check digit confirms. Takes a link to a tracking page too.
 app.get("/api/detect", (c) => {
-  const number = normalizeTrackingNumber(c.req.query("n") ?? "");
-  const carriers = number ? detectCarriers(number) : [];
-  const verified = carriers.find((k) => passesChecksum(k, number)) ?? null;
+  // `n` is the only parameter, so it's everything after "n=": app builds up to 0.6 send a pasted
+  // link's own "&" as it is.
+  const raw = /[?&]n=(.*)$/s.exec(c.req.url)?.[1] ?? "";
+  let n = raw.replace(/\+/g, " ");
+  try { n = decodeURIComponent(n); } catch {}
+  const { number, carriers, verified } = readPasted(n);
   return c.json({ number, carriers, verified });
 });
 
+const NO_NUMBER = "There's no tracking number in that link. Paste the number itself.";
+
 app.post("/api/shipments", async (c) => {
   const body = await c.req.json<Record<string, string | undefined>>();
-  let number = body.tracking_number ? normalizeTrackingNumber(body.tracking_number) : undefined;
+  const pasted = body.tracking_number ? readPasted(body.tracking_number) : undefined;
+  if (pasted?.link && !pasted.number) return c.json({ error: NO_NUMBER }, 400);
+  let number = pasted?.number || undefined;
   // "other": a carrier Inbound can't track (DHL…). It's kept as entered and followed by hand.
   const other = body.carrier === "other";
   let carrier = other ? undefined : (body.carrier as CarrierId | undefined);
   if (carrier && !CARRIERS.includes(carrier)) return c.json({ error: "unknown carrier" }, 400);
-  if (number && !carrier && !other) {
-    const candidates = detectCarriers(number);
-    carrier = candidates.find((k) => passesChecksum(k, number!)) ?? candidates[0];
-  }
+  if (pasted && !carrier && !other) carrier = pasted.verified ?? pasted.carriers[0];
   // A scanned label barcode is tracked by the number it carries.
   if (number && carrier && passesChecksum(carrier, number)) number = trackingNumberFor(carrier, number);
   if (number) {
@@ -405,7 +410,11 @@ app.patch("/api/shipments/:id", async (c) => {
   const before = await getShipment(c.env.DB, uid, c.req.param("id"));
   if (!before) return c.json({ error: "not found" }, 404);
   if (patch.tracking_number) {
-    let number = normalizeTrackingNumber(String(patch.tracking_number));
+    const pasted = readPasted(String(patch.tracking_number));
+    if (pasted.link && !pasted.number) return c.json({ error: NO_NUMBER }, 400);
+    let number = pasted.number;
+    // A link says whose number it is, unless the edit does.
+    if (pasted.link && pasted.verified && patch.carrier === undefined && pasted.verified !== before.carrier) patch.carrier = pasted.verified;
     // A label barcode is tracked by the number it carries, as when adding.
     const carrier = (patch.carrier === undefined ? before.carrier : patch.carrier) as CarrierId | null;
     if (carrier && CARRIERS.includes(carrier) && passesChecksum(carrier, number)) number = trackingNumberFor(carrier, number);

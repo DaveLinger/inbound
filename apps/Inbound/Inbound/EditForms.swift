@@ -26,7 +26,7 @@ struct AddPackageView: View {
             Form {
                 Section {
                     HStack {
-                        TextField("Tracking number", text: $number)
+                        TextField("Tracking number", text: $number, prompt: Text("Number or tracking link"))
                             .autocorrectionDisabled()
                             .monospaced()
                             #if os(iOS)
@@ -168,7 +168,7 @@ struct EditPackageView: View {
                 }
                 Section {
                     HStack {
-                        TextField("Tracking number", text: $number)
+                        TextField("Tracking number", text: $number, prompt: Text("Number or tracking link"))
                             .autocorrectionDisabled()
                             .monospaced()
                         if number != (s.trackingNumber ?? "") {
